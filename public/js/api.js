@@ -13,6 +13,7 @@ export async function fetchAniListCompleted(userName) {
             media {
               id
               title { romaji english }
+              coverImage { medium large }
               genres
               season
               duration

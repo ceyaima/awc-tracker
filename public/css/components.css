@@ -243,13 +243,154 @@
 .notepad-body {
   flex: 1;
   display: flex;
-  padding: 12px;
+  padding: 0;
   background: var(--panel);
   overflow: hidden;
 }
 
+/* Vertical Tabs Sidebar */
+.notepad-sidebar {
+  width: 175px;
+  min-width: 140px;
+  background: var(--crust);
+  border-right: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.notepad-sidebar-header {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.notepad-add-note-btn {
+  width: 100%;
+  font-weight: 700;
+  border-color: var(--retro-cyan) !important;
+  color: var(--retro-cyan) !important;
+  font-size: 10px;
+  padding: 4px 6px;
+}
+.notepad-add-note-btn:hover {
+  background: rgba(137, 180, 250, 0.15) !important;
+}
+
+.notepad-tabs-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.notepad-tab-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-left: 3px solid transparent;
+  transition: all 0.12s ease;
+  user-select: none;
+}
+
+.notepad-tab-row:hover {
+  background: var(--card);
+  color: var(--text-main);
+}
+
+.notepad-tab-row.active {
+  background: var(--panel);
+  color: var(--retro-cyan);
+  font-weight: 700;
+  border-left-color: var(--retro-cyan);
+}
+
+.notepad-tab-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+
+.tab-arrow {
+  font-size: 8px;
+  color: var(--retro-cyan);
+}
+
+.tab-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notepad-tab-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+}
+
+.tab-action-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 4px;
+  border-radius: 2px;
+  line-height: 1;
+}
+
+.tab-action-btn:hover {
+  color: var(--retro-cyan);
+  background: var(--crust);
+}
+
+.tab-del-btn:hover {
+  color: var(--retro-red);
+}
+
+.notepad-content-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.note-meta-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.note-title-input {
+  flex: 1;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--retro-cyan);
+  padding: 4px 8px;
+}
+
+.note-copy-pill {
+  font-size: 10px;
+  padding: 4px 8px;
+  white-space: nowrap;
+  border-color: var(--retro-cyan) !important;
+  color: var(--retro-cyan) !important;
+}
+
 .notepad-textarea {
   width: 100%;
+  flex: 1;
   height: 100%;
   resize: none;
   background: var(--crust);
@@ -266,6 +407,50 @@
 
 .notepad-textarea:focus {
   border-color: var(--retro-cyan);
+}
+
+/* Toast Notifications */
+.retro-toast-container {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.retro-toast {
+  background: var(--panel);
+  border: 2px solid var(--retro-mauve);
+  box-shadow: 4px 4px 0px var(--crust);
+  color: var(--text-main);
+  padding: 10px 16px;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 3px;
+  pointer-events: auto;
+  animation: slideInToast 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.toast-icon {
+  color: var(--retro-mauve);
+  font-size: 14px;
+}
+
+@keyframes slideInToast {
+  from {
+    transform: translateY(-16px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 
 .notepad-footer {

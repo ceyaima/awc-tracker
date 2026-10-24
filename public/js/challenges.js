@@ -146,33 +146,38 @@ export function calculateAniListStat(card, userAnimeList, challengesData) {
       if (entry.media?.startDate?.year === targetYear) {
         total++;
         const animeName = entry.media?.title?.english || entry.media?.title?.romaji || (entry.media?.id ? `AniList #${entry.media.id}` : 'Unknown Title');
+        const animeObj = {
+          id: entry.media?.id,
+          title: animeName,
+          coverImage: entry.media?.coverImage?.medium || entry.media?.coverImage?.large || ''
+        };
         const s = (entry.media.season || '').toUpperCase();
         if (s === 'WINTER') {
           winter++;
-          winterAnimes.push(animeName);
+          winterAnimes.push(animeObj);
         } else if (s === 'SPRING') {
           spring++;
-          springAnimes.push(animeName);
+          springAnimes.push(animeObj);
         } else if (s === 'SUMMER') {
           summer++;
-          summerAnimes.push(animeName);
+          summerAnimes.push(animeObj);
         } else if (s === 'FALL') {
           fall++;
-          fallAnimes.push(animeName);
+          fallAnimes.push(animeObj);
         } else {
           const m = entry.media?.startDate?.month;
           if (m >= 1 && m <= 3) {
             winter++;
-            winterAnimes.push(animeName);
+            winterAnimes.push(animeObj);
           } else if (m >= 4 && m <= 6) {
             spring++;
-            springAnimes.push(animeName);
+            springAnimes.push(animeObj);
           } else if (m >= 7 && m <= 9) {
             summer++;
-            summerAnimes.push(animeName);
+            summerAnimes.push(animeObj);
           } else if (m >= 10 && m <= 12) {
             fall++;
-            fallAnimes.push(animeName);
+            fallAnimes.push(animeObj);
           }
         }
       }

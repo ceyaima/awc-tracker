@@ -115,54 +115,28 @@ html(lang="en")
                   span.filter-check-box {{ filterHasTodos ? '✓' : '' }}
                   span.filter-todo-label HAS TO-DO'S ONLY
 
-              // 2. MEDIA TYPE SEARCHABLE DROPDOWN
-              .filter-dropdown-block
+              // 2. MEDIA TYPE RADIO BUTTONS
+              .filter-radio-block
                 .filter-section-title > MEDIA TYPE
-                .searchable-dropdown
-                  button.retro-dropdown-toggle(type="button" @click="toggleFilterDropdown('media')")
-                    span.dropdown-val {{ selectedMediaTypeFilter.toUpperCase() }}
-                    span.dropdown-arrow {{ openDropdown === 'media' ? '▲' : '▼' }}
-                  .dropdown-panel(v-if="openDropdown === 'media'")
-                    input.retro-input.dropdown-search-input(
-                      v-model="mediaFilterSearch" 
-                      type="text" 
-                      placeholder="Search media type..." 
-                      @click.stop
-                    )
-                    .dropdown-options-list
-                      .dropdown-option(
-                        v-for="m in filteredMediaOptions" 
-                        :key="m" 
-                        @click="setMediaTypeFilter(m); openDropdown = ''"
-                        :class="{ selected: selectedMediaTypeFilter === m }"
-                      )
-                        span {{ m.toUpperCase() }}
-                        span.check-mark(v-if="selectedMediaTypeFilter === m") ✓
+                .filter-radio-group
+                  .filter-radio-btn(
+                    v-for="m in ['all', 'anime', 'manga']" 
+                    :key="m" 
+                    :class="{ active: selectedMediaTypeFilter === m }"
+                    @click="setMediaTypeFilter(m)"
+                  ) {{ m.toUpperCase() }}
 
-              // 3. TRACK STATUS SEARCHABLE DROPDOWN (Descending: reviewing, in progress, construction, planning)
+              // 3. TRACK STATUS RADIO BUTTONS (reviewing, in progress, construction, planning)
               template(v-if="activeTab === 'track'")
-                .filter-dropdown-block
+                .filter-radio-block
                   .filter-section-title > TRACK STATUS
-                  .searchable-dropdown
-                    button.retro-dropdown-toggle(type="button" @click="toggleFilterDropdown('status')")
-                      span.dropdown-val {{ selectedStatusFilter.toUpperCase() }}
-                      span.dropdown-arrow {{ openDropdown === 'status' ? '▲' : '▼' }}
-                    .dropdown-panel(v-if="openDropdown === 'status'")
-                      input.retro-input.dropdown-search-input(
-                        v-model="statusFilterSearch" 
-                        type="text" 
-                        placeholder="Search status..." 
-                        @click.stop
-                      )
-                      .dropdown-options-list
-                        .dropdown-option(
-                          v-for="st in filteredStatusOptions" 
-                          :key="st" 
-                          @click="selectedStatusFilter = st; openDropdown = ''"
-                          :class="{ selected: selectedStatusFilter === st }"
-                        )
-                          span {{ st.toUpperCase() }}
-                          span.check-mark(v-if="selectedStatusFilter === st") ✓
+                  .filter-radio-group
+                    .filter-radio-btn(
+                      v-for="st in ['all', 'reviewing', 'in progress', 'construction', 'planning']" 
+                      :key="st" 
+                      :class="{ active: selectedStatusFilter === st }"
+                      @click="selectedStatusFilter = st"
+                    ) {{ st === 'construction' ? 'CONST.' : (st === 'in progress' ? 'PROG.' : (st === 'reviewing' ? 'REV.' : (st === 'planning' ? 'PLAN' : 'ALL'))) }}
 
               // 4. CATEGORY SEARCHABLE DROPDOWN
               .filter-dropdown-block
@@ -188,24 +162,24 @@ html(lang="en")
                         span {{ cat.toUpperCase() }}
                         span.check-mark(v-if="selectedCategoryFilter.toLowerCase() === cat.toLowerCase()") ✓
 
-              button.retro-btn.btn-sm.retro-btn-reset-full(@click="resetAllFilters")
-                | ↺ RESET ALL FILTERS
+              button.retro-btn.btn-sm.retro-btn-apply-filters(@click="applyFilters")
+                | ✓ APPLY FILTERS
 
           // AWC PROFILE IMPORT LINK ICON BUTTON
-          button.retro-btn.btn-icon(@click="openAwcImportModal")
+          button.retro-btn.btn-icon(@click="openAwcImportModal" title="Import from AWC Profile")
             svg(width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square")
               path(d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71")
               path(d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71")
 
           // EXPORT JSON ICON BUTTON
-          button.retro-btn.btn-icon(@click="exportUserDataAsJson")
+          button.retro-btn.btn-icon(@click="exportUserDataAsJson" title="Export Backup (JSON)")
             svg(width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square")
               path(d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4")
               polyline(points="17 8 12 3 7 8")
               line(x1="12" y1="3" x2="12" y2="15")
 
           // IMPORT JSON ICON BUTTON
-          label.retro-btn.btn-icon(style="margin: 0; cursor: pointer;")
+          label.retro-btn.btn-icon(style="margin: 0; cursor: pointer;" title="Import Backup (JSON)")
             svg(width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square")
               path(d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4")
               polyline(points="7 10 12 15 17 10")
@@ -256,7 +230,18 @@ html(lang="en")
                           span.season-count {{ getAniListStat(card).winter }}
                           .season-popover(v-if="getAniListStat(card).winterAnimes && getAniListStat(card).winterAnimes.length > 0")
                             .season-popover-title WINTER ({{ getAniListStat(card).winter }}):
-                            .season-popover-anime(v-for="(title, idx) in getAniListStat(card).winterAnimes" :key="idx") • {{ title }}
+                            .season-covers-grid
+                              a.season-anime-cover-link(
+                                v-for="anime in getAniListStat(card).winterAnimes" 
+                                :key="anime.id" 
+                                :href="'https://anilist.co/anime/' + anime.id" 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                :title="anime.title"
+                              )
+                                img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
+                                .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
+                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title WINTER: 0 ANIMES
 
@@ -267,7 +252,18 @@ html(lang="en")
                           span.season-count {{ getAniListStat(card).spring }}
                           .season-popover(v-if="getAniListStat(card).springAnimes && getAniListStat(card).springAnimes.length > 0")
                             .season-popover-title SPRING ({{ getAniListStat(card).spring }}):
-                            .season-popover-anime(v-for="(title, idx) in getAniListStat(card).springAnimes" :key="idx") • {{ title }}
+                            .season-covers-grid
+                              a.season-anime-cover-link(
+                                v-for="anime in getAniListStat(card).springAnimes" 
+                                :key="anime.id" 
+                                :href="'https://anilist.co/anime/' + anime.id" 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                :title="anime.title"
+                              )
+                                img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
+                                .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
+                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title SPRING: 0 ANIMES
 
@@ -278,7 +274,18 @@ html(lang="en")
                           span.season-count {{ getAniListStat(card).summer }}
                           .season-popover(v-if="getAniListStat(card).summerAnimes && getAniListStat(card).summerAnimes.length > 0")
                             .season-popover-title SUMMER ({{ getAniListStat(card).summer }}):
-                            .season-popover-anime(v-for="(title, idx) in getAniListStat(card).summerAnimes" :key="idx") • {{ title }}
+                            .season-covers-grid
+                              a.season-anime-cover-link(
+                                v-for="anime in getAniListStat(card).summerAnimes" 
+                                :key="anime.id" 
+                                :href="'https://anilist.co/anime/' + anime.id" 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                :title="anime.title"
+                              )
+                                img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
+                                .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
+                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title SUMMER: 0 ANIMES
 
@@ -289,7 +296,18 @@ html(lang="en")
                           span.season-count {{ getAniListStat(card).fall }}
                           .season-popover(v-if="getAniListStat(card).fallAnimes && getAniListStat(card).fallAnimes.length > 0")
                             .season-popover-title FALL ({{ getAniListStat(card).fall }}):
-                            .season-popover-anime(v-for="(title, idx) in getAniListStat(card).fallAnimes" :key="idx") • {{ title }}
+                            .season-covers-grid
+                              a.season-anime-cover-link(
+                                v-for="anime in getAniListStat(card).fallAnimes" 
+                                :key="anime.id" 
+                                :href="'https://anilist.co/anime/' + anime.id" 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                :title="anime.title"
+                              )
+                                img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
+                                .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
+                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title FALL: 0 ANIMES
 
@@ -370,7 +388,18 @@ html(lang="en")
                           span.season-count {{ getAniListStat(card).winter }}
                           .season-popover(v-if="getAniListStat(card).winterAnimes && getAniListStat(card).winterAnimes.length > 0")
                             .season-popover-title WINTER ({{ getAniListStat(card).winter }}):
-                            .season-popover-anime(v-for="(title, idx) in getAniListStat(card).winterAnimes" :key="idx") • {{ title }}
+                            .season-covers-grid
+                              a.season-anime-cover-link(
+                                v-for="anime in getAniListStat(card).winterAnimes" 
+                                :key="anime.id" 
+                                :href="'https://anilist.co/anime/' + anime.id" 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                :title="anime.title"
+                              )
+                                img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
+                                .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
+                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title WINTER: 0 ANIMES
 
@@ -381,7 +410,18 @@ html(lang="en")
                           span.season-count {{ getAniListStat(card).spring }}
                           .season-popover(v-if="getAniListStat(card).springAnimes && getAniListStat(card).springAnimes.length > 0")
                             .season-popover-title SPRING ({{ getAniListStat(card).spring }}):
-                            .season-popover-anime(v-for="(title, idx) in getAniListStat(card).springAnimes" :key="idx") • {{ title }}
+                            .season-covers-grid
+                              a.season-anime-cover-link(
+                                v-for="anime in getAniListStat(card).springAnimes" 
+                                :key="anime.id" 
+                                :href="'https://anilist.co/anime/' + anime.id" 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                :title="anime.title"
+                              )
+                                img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
+                                .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
+                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title SPRING: 0 ANIMES
 
@@ -392,7 +432,18 @@ html(lang="en")
                           span.season-count {{ getAniListStat(card).summer }}
                           .season-popover(v-if="getAniListStat(card).summerAnimes && getAniListStat(card).summerAnimes.length > 0")
                             .season-popover-title SUMMER ({{ getAniListStat(card).summer }}):
-                            .season-popover-anime(v-for="(title, idx) in getAniListStat(card).summerAnimes" :key="idx") • {{ title }}
+                            .season-covers-grid
+                              a.season-anime-cover-link(
+                                v-for="anime in getAniListStat(card).summerAnimes" 
+                                :key="anime.id" 
+                                :href="'https://anilist.co/anime/' + anime.id" 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                :title="anime.title"
+                              )
+                                img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
+                                .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
+                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title SUMMER: 0 ANIMES
 
@@ -403,7 +454,18 @@ html(lang="en")
                           span.season-count {{ getAniListStat(card).fall }}
                           .season-popover(v-if="getAniListStat(card).fallAnimes && getAniListStat(card).fallAnimes.length > 0")
                             .season-popover-title FALL ({{ getAniListStat(card).fall }}):
-                            .season-popover-anime(v-for="(title, idx) in getAniListStat(card).fallAnimes" :key="idx") • {{ title }}
+                            .season-covers-grid
+                              a.season-anime-cover-link(
+                                v-for="anime in getAniListStat(card).fallAnimes" 
+                                :key="anime.id" 
+                                :href="'https://anilist.co/anime/' + anime.id" 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                :title="anime.title"
+                              )
+                                img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
+                                .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
+                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title FALL: 0 ANIMES
 
@@ -481,19 +543,57 @@ html(lang="en")
           .notepad-drawer
             .notepad-header
               .notepad-title-wrap
-                span.system-tag /// TERMINAL SCRATCHPAD
-                h3.notepad-title > NOTEPAD (PRESS V TO CLOSE)
+                span.system-tag /// TERMINAL
+                h3.notepad-title > NOTEPAD
               .notepad-actions
                 span.notepad-count {{ notepadWordCount }} words
-                button.retro-btn.btn-sm(@click="copyNotepadText" title="Copy notes to clipboard") COPY
-                button.retro-btn.btn-sm.retro-btn-danger(@click="clearNotepadText" title="Clear notes") CLEAR
+                button.retro-btn.btn-sm(@click="copyActiveNote" title="Copy current note to clipboard") COPY
+                button.retro-btn.btn-sm.retro-btn-danger(@click="clearActiveNote" title="Clear current note") CLEAR
                 button.retro-btn.btn-sm(@click="showNotepadDrawer = false") ✕
             .notepad-body
-              textarea.notepad-textarea(
-                v-model="notepadContent" 
-                @input="saveNotepad" 
-                placeholder="Enter quick notes, challenge progress, AniList codes, or badge links... (Press 'V' or ✕ to close)"
-              )
+              // Left: Vertical Notes Tabs
+              .notepad-sidebar
+                .notepad-sidebar-header
+                  button.retro-btn.btn-sm.notepad-add-note-btn(@click="createNewNote")
+                    | + NEW NOTE
+                .notepad-tabs-list
+                  .notepad-tab-row(
+                    v-for="(note, nIdx) in notesList" 
+                    :key="note.id" 
+                    :class="{ active: activeNoteId === note.id }"
+                    @click="activeNoteId = note.id"
+                  )
+                    .notepad-tab-name
+                      span.tab-arrow {{ activeNoteId === note.id ? '►' : '•' }}
+                      span.tab-title-text {{ note.title || ('Note ' + (nIdx + 1)) }}
+                    .notepad-tab-actions(@click.stop)
+                      button.tab-action-btn(
+                        @click="copyNoteContent(note)" 
+                        title="Copy this note"
+                      ) ⧉
+                      button.tab-action-btn.tab-del-btn(
+                        v-if="notesList.length > 1" 
+                        @click="deleteNote(note.id)" 
+                        title="Delete this note"
+                      ) ✕
+
+              // Right: Note Editor Area
+              .notepad-content-area
+                .note-meta-bar
+                  input.retro-input.note-title-input(
+                    v-if="activeNote"
+                    v-model="activeNote.title" 
+                    @input="saveNotepad" 
+                    placeholder="NOTE TITLE..."
+                  )
+                  button.retro-btn.btn-sm.note-copy-pill(@click="copyActiveNote" title="Copy this note")
+                    | ⧉ COPY
+                textarea.notepad-textarea(
+                  v-if="activeNote"
+                  v-model="activeNote.content" 
+                  @input="saveNotepad" 
+                  placeholder="Enter quick notes, challenge progress, AniList codes, or badge links... (Press 'V' or ✕ to close)"
+                )
             .notepad-footer
               span.notepad-hint > AUTO-SAVED LOCALLY • PERSISTS ACROSS SESSIONS
 
@@ -654,8 +754,8 @@ html(lang="en")
 
           form(@submit.prevent="proceedAddAnime")
             label(style="font-size: 10px; color: var(--text-muted); display: block; margin-bottom: 4px;") TARGET CHALLENGE
-            select.retro-input(v-model="addAnimeForm.threadId" style="width: 100%; font-size: 11px; margin-bottom: 12px;")
-              option(v-for="card in trackCards" :key="card.id" :value="card.threadId")
+            select.retro-input(v-model="addAnimeForm.cardId" @change="onAddAnimeCardChange" style="width: 100%; font-size: 11px; margin-bottom: 12px;")
+              option(v-for="card in trackCards" :key="card.id" :value="card.id")
                 | {{ card.title + ' (#' + card.threadId + ') [' + (getCardMediaType(card) || 'anime').toUpperCase() + ']' }}
 
             label(style="font-size: 10px; color: var(--text-muted); display: block; margin-bottom: 4px;") SEARCH ANILIST {{ currentTargetMediaType.toUpperCase() }} TITLE
@@ -897,5 +997,34 @@ html(lang="en")
           | ↗ OPEN LINK
         .context-item(@click="copyTargetLink" style="color: var(--text-main);")
           | ⧉ COPY LINK
+
+      // MODAL: RETENTION NOTICE (Inside #app)
+      .modal-backdrop(v-if="retentionNotice.visible" @click.self="retentionNotice.visible = false")
+        .retro-box.modal-window(style="max-width: 480px; border-color: var(--retro-mauve);")
+          div(style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;")
+            span.system-tag(style="color: var(--retro-mauve);") /// ARCHIVE STATUS
+            button.retro-btn.btn-sm(@click="retentionNotice.visible = false" style="padding: 1px 6px;") ✕
+          h3.modal-title(style="color: var(--retro-mauve); margin-bottom: 10px;") > {{ retentionNotice.title }}
+          
+          div(v-if="retentionNotice.badgeImg" style="text-align: center; margin: 12px 0; padding: 10px; background: var(--crust); border: 1px solid var(--border);")
+            img(:src="retentionNotice.badgeImg" style="max-height: 85px; max-width: 100%; object-fit: contain;")
+            div(style="font-size: 10px; color: var(--retro-green); margin-top: 6px; font-weight: bold;") {{ retentionNotice.badgeTitle }}
+
+          p.modal-desc(style="font-size: 11px; line-height: 1.6; color: var(--text-main); margin-bottom: 14px;")
+            | {{ retentionNotice.message }}
+
+          .modal-actions
+            button.retro-btn.btn-sm(
+              type="button" 
+              @click="retentionNotice.visible = false"
+              style="border-color: var(--retro-mauve); color: var(--retro-mauve); font-weight: bold; width: 100%; padding: 8px;"
+            )
+              | [ OK, UNDERSTOOD ]
+
+      // TOAST NOTIFICATIONS (Inside #app)
+      .retro-toast-container(v-if="toastMessage")
+        .retro-toast
+          span.toast-icon ★
+          span.toast-text {{ toastMessage }}
 
     script(type="module" src="/js/app.js")

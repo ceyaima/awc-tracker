@@ -232,21 +232,32 @@
 .season-popover {
   display: none;
   position: absolute;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 4px);
   left: 50%;
   transform: translateX(-50%);
   background: var(--panel);
   border: 2px solid var(--retro-cyan);
   box-shadow: 4px 4px 0px var(--crust);
   padding: 8px 10px;
-  min-width: 190px;
-  max-width: 280px;
-  max-height: 200px;
+  min-width: 200px;
+  max-width: 320px;
+  max-height: 240px;
   overflow-y: auto;
   z-index: 300;
   white-space: normal;
   text-align: left;
   border-radius: 2px;
+  pointer-events: auto;
+}
+
+/* Invisible bridge so mouse moving from stat item into popover never leaves hover */
+.season-popover::before {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: -15px;
+  right: -15px;
+  height: 14px;
   pointer-events: auto;
 }
 
@@ -260,7 +271,8 @@
   border-top-color: var(--retro-cyan);
 }
 
-.season-stat-item:hover .season-popover {
+.season-stat-item:hover .season-popover,
+.season-popover:hover {
   display: block;
 }
 
@@ -270,9 +282,82 @@
   font-size: 10px;
   border-bottom: 1px solid var(--border);
   padding-bottom: 4px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   letter-spacing: 0.5px;
   text-transform: uppercase;
+}
+
+.season-covers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.season-anime-cover-link {
+  position: relative;
+  display: block;
+  width: 36px;
+  height: 50px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--crust);
+  text-decoration: none;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.season-anime-cover-link:hover {
+  transform: scale(1.08);
+  border-color: var(--retro-cyan);
+  z-index: 350;
+}
+
+.season-anime-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 1px;
+}
+
+.season-anime-cover-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 2px;
+}
+
+.season-cover-tooltip {
+  visibility: hidden;
+  opacity: 0;
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--crust);
+  border: 1px solid var(--retro-cyan);
+  color: var(--text-main);
+  padding: 3px 6px;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: 2px 2px 0px rgba(0, 0, 0, 0.5);
+  z-index: 400;
+  transition: opacity 0.12s ease;
+}
+
+.season-anime-cover-link:hover .season-cover-tooltip {
+  visibility: visible;
+  opacity: 1;
 }
 
 .season-popover-anime {

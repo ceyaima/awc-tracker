@@ -98,47 +98,133 @@ createApp({
       if (!showMasterFilterMenu.value) openDropdown.value = '';
     };
 
-    // Notepad State
+    const applyFilters = () => {
+      showMasterFilterMenu.value = false;
+      openDropdown.value = '';
+    };
+
+    // Toast Notification State
+    const toastMessage = ref('');
+    let toastTimer = null;
+    const showToast = (msg, duration = 3000) => {
+      toastMessage.value = msg;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastMessage.value = '';
+      }, duration);
+    };
+
+    // Retention Notice Modal (for Upgrade / Multi / Tier challenges where card stays on track page)
+    const retentionNotice = ref({
+      visible: false,
+      title: '',
+      message: '',
+      badgeTitle: '',
+      badgeImg: ''
+    });
+
+    const showRetentionPopup = (title, message, badgeTitle = '', badgeImg = '') => {
+      retentionNotice.value = {
+        visible: true,
+        title,
+        message,
+        badgeTitle,
+        badgeImg
+      };
+      showToast('✓ Badge added to Display Archive!');
+    };
+
+    // Notepad Multi-Notes State
     const showNotepadDrawer = ref(false);
-    const notepadContent = ref('');
+    const notesList = ref([
+      { id: 'note-1', title: 'Note 1', content: '' }
+    ]);
+    const activeNoteId = ref('note-1');
+
+    const activeNote = computed(() => {
+      return notesList.value.find(n => n.id === activeNoteId.value) || notesList.value[0] || { id: 'note-1', title: 'Note 1', content: '' };
+    });
 
     const toggleNotepad = () => {
       showNotepadDrawer.value = !showNotepadDrawer.value;
     };
 
     const notepadWordCount = computed(() => {
-      const text = notepadContent.value.trim();
+      const text = (activeNote.value?.content || '').trim();
       if (!text) return 0;
       return text.split(/\s+/).filter(Boolean).length;
     });
 
-    const saveNotepad = () => {
-      try {
-        const key = 'awc_notepad_' + (currentUser.value ? currentUser.value.toLowerCase().trim() : 'guest');
-        localStorage.setItem(key, notepadContent.value);
-      } catch (e) {}
-      persistState();
+    const createNewNote = () => {
+      const newNum = notesList.value.length + 1;
+      const newNote = {
+        id: 'note-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+        title: `Note ${newNum}`,
+        content: ''
+      };
+      notesList.value.push(newNote);
+      activeNoteId.value = newNote.id;
+      saveNotepad();
+      showToast(`Created ${newNote.title}`);
     };
 
-    const copyNotepadText = async () => {
-      if (!notepadContent.value) return;
+    const deleteNote = (noteId) => {
+      if (notesList.value.length <= 1) return;
+      const targetNote = notesList.value.find(n => n.id === noteId);
+      if (!confirm(`Delete "${targetNote?.title || 'Note'}"?`)) return;
+      notesList.value = notesList.value.filter(n => n.id !== noteId);
+      if (activeNoteId.value === noteId) {
+        activeNoteId.value = notesList.value[0].id;
+      }
+      saveNotepad();
+    };
+
+    const copyNoteContent = async (note) => {
+      const targetNote = note || activeNote.value;
+      const content = targetNote?.content || '';
+      if (!content) {
+        showToast('Note is empty.');
+        return;
+      }
       try {
-        await navigator.clipboard.writeText(notepadContent.value);
+        await navigator.clipboard.writeText(content);
+        showToast(`Copied "${targetNote?.title || 'Note'}"!`);
       } catch (e) {
         const input = document.createElement('textarea');
-        input.value = notepadContent.value;
+        input.value = content;
         document.body.appendChild(input);
         input.select();
         document.execCommand('copy');
         document.body.removeChild(input);
+        showToast(`Copied "${targetNote?.title || 'Note'}"!`);
       }
     };
 
-    const clearNotepadText = () => {
-      if (confirm('Clear all text from notepad?')) {
-        notepadContent.value = '';
-        saveNotepad();
+    const copyActiveNote = () => {
+      copyNoteContent(activeNote.value);
+    };
+
+    const copyNotepadText = copyActiveNote;
+
+    const clearActiveNote = () => {
+      if (confirm(`Clear all text from "${activeNote.value?.title || 'this note'}"?`)) {
+        if (activeNote.value) {
+          activeNote.value.content = '';
+          saveNotepad();
+        }
       }
+    };
+
+    const clearNotepadText = clearActiveNote;
+
+    const saveNotepad = () => {
+      try {
+        const userKey = currentUser.value ? currentUser.value.toLowerCase().trim() : 'guest';
+        localStorage.setItem('awc_notes_' + userKey, JSON.stringify(notesList.value));
+        localStorage.setItem('awc_active_note_' + userKey, activeNoteId.value);
+        localStorage.setItem('awc_notepad_' + userKey, activeNote.value?.content || '');
+      } catch (e) {}
+      persistState();
     };
 
     const profile = ref({ place: '#---', rank: 'Rank', points: '0 pts' });
@@ -156,25 +242,46 @@ createApp({
       else todoMediaFilter.value = 'all';
     };
 
-    const getChallengeLink = (tid) => {
-      if (!tid) return '#';
-      const cleanId = String(tid).trim();
+    const getChallengeLink = (groupOrTid) => {
+      if (!groupOrTid) return '#';
+      if (typeof groupOrTid === 'object') {
+        if (groupOrTid.commentLink) return groupOrTid.commentLink;
+        if (groupOrTid.cardId) {
+          const card = trackCards.value.find(c => c.id === groupOrTid.cardId);
+          if (card?.commentLink) return card.commentLink;
+        }
+        const tid = groupOrTid.threadId;
+        if (tid) {
+          const card = trackCards.value.find(c => String(c.threadId).trim() === String(tid).trim());
+          if (card?.commentLink) return card.commentLink;
+          return `https://anilist.co/forum/thread/${tid}`;
+        }
+        return '#';
+      }
+      const cleanId = String(groupOrTid).trim();
       const matched = trackCards.value.find(c => String(c.threadId).trim() === cleanId);
       if (matched?.commentLink) return matched.commentLink;
       return `https://anilist.co/forum/thread/${cleanId}`;
     };
 
     const showAddAnimeModal = ref(false);
-    const addAnimeForm = ref({ threadId: '', animeTitle: '', coverImage: '', anilistId: null, mediaType: 'anime' });
+    const addAnimeForm = ref({ cardId: '', threadId: '', animeTitle: '', coverImage: '', anilistId: null, mediaType: 'anime' });
     const animeSearchResults = ref([]);
     const addAnimeError = ref('');
     let searchDebounceTimer = null;
 
+    const onAddAnimeCardChange = () => {
+      const c = trackCards.value.find(card => card.id === addAnimeForm.value.cardId);
+      if (c) {
+        addAnimeForm.value.threadId = c.threadId;
+      }
+    };
+
     const currentTargetMediaType = computed(() => {
+      const cid = addAnimeForm.value.cardId;
       const tid = addAnimeForm.value.threadId;
-      if (!tid) return 'anime';
-      const card = trackCards.value.find(c => String(c.threadId).trim() === String(tid).trim());
-      const cData = challengesData.value[String(tid).trim()];
+      const card = trackCards.value.find(c => c.id === cid) || trackCards.value.find(c => String(c.threadId).trim() === String(tid).trim());
+      const cData = tid ? challengesData.value[String(tid).trim()] : null;
       return getCardMediaType(card, challengesData.value) || cData?.media || cData?.mediaType || 'anime';
     });
 
@@ -486,7 +593,9 @@ createApp({
       allUsersData.value[userKey].display = displayBadges.value;
       allUsersData.value[userKey].track = trackCards.value;
       allUsersData.value[userKey].todoList = todoList.value;
-      allUsersData.value[userKey].notepad = notepadContent.value;
+      allUsersData.value[userKey].notepad = activeNote.value?.content || '';
+      allUsersData.value[userKey].notes = notesList.value;
+      allUsersData.value[userKey].activeNoteId = activeNoteId.value;
 
       await writeDataToFile({
         lastActiveUser: currentUser.value,
@@ -503,11 +612,38 @@ createApp({
       displayBadges.value = uData.display || [];
       trackCards.value = uData.track || [];
       todoList.value = uData.todoList || [];
-      notepadContent.value = uData.notepad !== undefined ? uData.notepad : (localStorage.getItem('awc_notepad_' + userKey) || '');
+      
+      // Load Notes
+      let loadedNotes = uData.notes;
+      if (!loadedNotes) {
+        try {
+          const raw = localStorage.getItem('awc_notes_' + userKey);
+          if (raw) loadedNotes = JSON.parse(raw);
+        } catch (e) {}
+      }
+      if (Array.isArray(loadedNotes) && loadedNotes.length > 0) {
+        notesList.value = loadedNotes;
+      } else if (uData.notepad || localStorage.getItem('awc_notepad_' + userKey)) {
+        notesList.value = [{
+          id: 'note-1',
+          title: 'Note 1',
+          content: uData.notepad || localStorage.getItem('awc_notepad_' + userKey) || ''
+        }];
+      } else {
+        notesList.value = [{ id: 'note-1', title: 'Note 1', content: '' }];
+      }
+
+      const savedActiveId = uData.activeNoteId || localStorage.getItem('awc_active_note_' + userKey);
+      if (savedActiveId && notesList.value.some(n => n.id === savedActiveId)) {
+        activeNoteId.value = savedActiveId;
+      } else {
+        activeNoteId.value = notesList.value[0].id;
+      }
+
       userAnimeList.value = [];
 
       trackCards.value.forEach(card => {
-        const count = todoList.value.filter(i => String(i.threadId).trim() === String(card.threadId).trim()).length;
+        const count = getCardTodoList(card).length;
         if (count > 0) card.hadTodos = true;
       });
 
@@ -588,7 +724,9 @@ createApp({
         profile: profile.value,
         display: displayBadges.value,
         track: trackCards.value,
-        todoList: todoList.value
+        todoList: todoList.value,
+        notes: notesList.value,
+        activeNoteId: activeNoteId.value
       }, `awc_backup_${currentUser.value || 'data'}_${new Date().toISOString().slice(0, 10)}.json`);
     };
 
@@ -604,10 +742,14 @@ createApp({
           if (Array.isArray(data.display)) displayBadges.value = data.display;
           if (Array.isArray(data.track)) trackCards.value = data.track;
           if (Array.isArray(data.todoList)) todoList.value = data.todoList;
+          if (Array.isArray(data.notes) && data.notes.length > 0) {
+            notesList.value = data.notes;
+            activeNoteId.value = data.activeNoteId || data.notes[0].id;
+          }
 
           syncBadgesWithJson();
           persistState();
-          alert('Data successfully restored from backup.');
+          showToast('Data successfully restored from backup.');
         } catch (err) {
           alert('Could not parse JSON backup file: ' + err.message);
         }
@@ -805,12 +947,21 @@ createApp({
     const filteredOtherCards = computed(() => filteredTrackCards.value.filter(c => !isHighPriorityCard(c, challengesData.value)));
     const filteredTimeLimitedCards = filteredHighPriorityCards;
 
-    const getCardTodoList = (card) => todoList.value.filter(item => String(item.threadId).trim() === String(card.threadId).trim());
+    const getCardTodoList = (card) => {
+      if (!card) return [];
+      return todoList.value.filter(item => {
+        if (item.cardId) {
+          return item.cardId === card.id;
+        }
+        return String(item.threadId).trim() === String(card.threadId).trim();
+      });
+    };
 
     const filteredTodoListItems = computed(() => {
       if (todoMediaFilter.value === 'all') return todoList.value;
       return todoList.value.filter(item => {
-        const matchedCard = trackCards.value.find(c => String(c.threadId).trim() === String(item.threadId).trim());
+        const matchedCard = trackCards.value.find(c => c.id === item.cardId) || 
+                            trackCards.value.find(c => String(c.threadId).trim() === String(item.threadId).trim());
         const itemMedia = item.mediaType || getCardMediaType(matchedCard, challengesData.value) || challengesData.value[item.threadId]?.media || 'anime';
         return itemMedia.toLowerCase() === todoMediaFilter.value.toLowerCase();
       });
@@ -819,14 +970,22 @@ createApp({
     const groupedTodoList = computed(() => {
       const map = {};
       filteredTodoListItems.value.forEach(item => {
-        const tid = item.threadId || 'general';
-        if (!map[tid]) {
-          const matchedCard = trackCards.value.find(c => String(c.threadId).trim() === String(tid).trim());
-          const challenge = challengesData.value[tid];
-          const challengeName = matchedCard?.title || challenge?.name || `Thread #${tid}`;
-          map[tid] = { threadId: tid, challengeName, animes: [] };
+        const groupKey = item.cardId || item.threadId || 'general';
+        if (!map[groupKey]) {
+          const matchedCard = trackCards.value.find(c => c.id === item.cardId) || 
+                              trackCards.value.find(c => String(c.threadId).trim() === String(item.threadId).trim());
+          const challenge = challengesData.value[item.threadId];
+          const challengeName = matchedCard?.title || challenge?.name || `Thread #${item.threadId || groupKey}`;
+          map[groupKey] = {
+            groupKey,
+            cardId: matchedCard?.id || item.cardId,
+            threadId: item.threadId,
+            challengeName,
+            commentLink: matchedCard?.commentLink,
+            animes: []
+          };
         }
-        map[tid].animes.push(item);
+        map[groupKey].animes.push(item);
       });
       return Object.values(map);
     });
@@ -845,9 +1004,16 @@ createApp({
             challenges: []
           };
         }
-        const matchedCard = trackCards.value.find(c => String(c.threadId).trim() === String(item.threadId).trim());
+        const matchedCard = trackCards.value.find(c => c.id === item.cardId) || 
+                            trackCards.value.find(c => String(c.threadId).trim() === String(item.threadId).trim());
         const challengeName = matchedCard?.title || challengesData.value[item.threadId]?.name || `Thread #${item.threadId}`;
-        map[key].challenges.push({ todoId: item.id, threadId: item.threadId, challengeName });
+        map[key].challenges.push({
+          todoId: item.id,
+          cardId: item.cardId,
+          threadId: item.threadId,
+          challengeName,
+          commentLink: matchedCard?.commentLink
+        });
       });
       return Object.values(map);
     });
@@ -856,12 +1022,23 @@ createApp({
       if (!animeTitle) return;
       const target = animeTitle.toLowerCase().trim();
       const affectedItems = todoList.value.filter(item => item.animeTitle.toLowerCase().trim() === target);
-      const affectedThreadIds = new Set(affectedItems.map(i => String(i.threadId).trim()));
+      const affectedCardIds = new Set(affectedItems.map(i => i.cardId).filter(Boolean));
+      const affectedThreadIds = new Set(affectedItems.map(i => String(i.threadId).trim()).filter(Boolean));
 
       todoList.value = todoList.value.filter(item => item.animeTitle.toLowerCase().trim() !== target);
 
+      affectedCardIds.forEach(cid => {
+        const remaining = todoList.value.filter(i => i.cardId === cid).length;
+        if (remaining === 0) {
+          const card = trackCards.value.find(c => c.id === cid);
+          if (card && card.hadTodos) {
+            card.isReviewing = true;
+            card.isCompletedTodo = true;
+          }
+        }
+      });
+
       affectedThreadIds.forEach(tid => {
-        if (!tid) return;
         const remaining = todoList.value.filter(i => String(i.threadId).trim() === tid).length;
         if (remaining === 0) {
           const card = trackCards.value.find(c => String(c.threadId).trim() === tid);
@@ -878,9 +1055,21 @@ createApp({
     const openAddAnimeModal = (groupOrCard) => {
       addAnimeError.value = '';
       animeSearchResults.value = [];
-      const defaultThreadId = groupOrCard?.threadId || (trackCards.value[0]?.threadId || '');
+      
+      let targetCard = null;
+      if (groupOrCard?.id && groupOrCard?.threadId && groupOrCard?.challengeType) {
+        targetCard = groupOrCard;
+      } else if (groupOrCard?.cardId) {
+        targetCard = trackCards.value.find(c => c.id === groupOrCard.cardId);
+      } else if (groupOrCard?.threadId) {
+        targetCard = trackCards.value.find(c => String(c.threadId).trim() === String(groupOrCard.threadId).trim());
+      } else if (trackCards.value.length > 0) {
+        targetCard = trackCards.value[0];
+      }
+
       addAnimeForm.value = {
-        threadId: defaultThreadId,
+        cardId: targetCard?.id || (trackCards.value[0]?.id || ''),
+        threadId: targetCard?.threadId || (trackCards.value[0]?.threadId || ''),
         animeTitle: '',
         coverImage: '',
         anilistId: null,
@@ -915,7 +1104,7 @@ createApp({
     };
 
     const proceedAddAnime = () => {
-      if (!addAnimeForm.value.threadId) {
+      if (!addAnimeForm.value.cardId && !addAnimeForm.value.threadId) {
         addAnimeError.value = 'Please select a target challenge.';
         return;
       }
@@ -923,20 +1112,26 @@ createApp({
         addAnimeError.value = 'Please specify a title.';
         return;
       }
+      const targetCard = trackCards.value.find(c => c.id === addAnimeForm.value.cardId) || 
+                         trackCards.value.find(c => String(c.threadId).trim() === String(addAnimeForm.value.threadId).trim());
+
+      const cardId = targetCard?.id || addAnimeForm.value.cardId;
+      const threadId = targetCard?.threadId || addAnimeForm.value.threadId;
       const mediaType = currentTargetMediaType.value || 'anime';
+
       todoList.value.push({
         id: 'todo-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
-        threadId: addAnimeForm.value.threadId,
+        cardId,
+        threadId,
         animeTitle: addAnimeForm.value.animeTitle.trim(),
         coverImage: addAnimeForm.value.coverImage.trim(),
         anilistId: addAnimeForm.value.anilistId,
         mediaType
       });
 
-      const matched = trackCards.value.find(c => String(c.threadId).trim() === String(addAnimeForm.value.threadId).trim());
-      if (matched) {
-        matched.hadTodos = true;
-        matched.isCompletedTodo = false;
+      if (targetCard) {
+        targetCard.hadTodos = true;
+        targetCard.isCompletedTodo = false;
       }
 
       persistState();
@@ -945,11 +1140,21 @@ createApp({
 
     const removeTodoAnime = (todoId) => {
       const item = todoList.value.find(i => i.id === todoId);
+      const affectedCardId = item?.cardId;
       const affectedThreadId = item ? String(item.threadId).trim() : null;
 
       todoList.value = todoList.value.filter(i => i.id !== todoId);
 
-      if (affectedThreadId) {
+      if (affectedCardId) {
+        const remaining = todoList.value.filter(i => i.cardId === affectedCardId).length;
+        if (remaining === 0) {
+          const card = trackCards.value.find(c => c.id === affectedCardId);
+          if (card && card.hadTodos) {
+            card.isReviewing = true;
+            card.isCompletedTodo = true;
+          }
+        }
+      } else if (affectedThreadId) {
         const remaining = todoList.value.filter(i => String(i.threadId).trim() === affectedThreadId).length;
         if (remaining === 0) {
           const card = trackCards.value.find(c => String(c.threadId).trim() === affectedThreadId);
@@ -1091,6 +1296,23 @@ createApp({
       }
 
       syncBadgesWithDb();
+
+      const handleDocumentClick = (e) => {
+        if (showMasterFilterMenu.value) {
+          const filterPanel = document.querySelector('.master-filter-menu');
+          const filterBtn = document.querySelector('.btn-icon[title*="Filter"]') || document.querySelector('.master-filter-btn');
+          if (filterPanel && !filterPanel.contains(e.target) && (!filterBtn || !filterBtn.contains(e.target))) {
+            showMasterFilterMenu.value = false;
+            openDropdown.value = '';
+          }
+        }
+      };
+      document.addEventListener('click', handleDocumentClick);
+
+      onBeforeUnmount(() => {
+        document.removeEventListener('click', handleDocumentClick);
+        window.removeEventListener('keydown', handleGlobalKeydown);
+      });
     });
 
     const getGenreModeBadgeChoices = (itemOrCtx) => {
@@ -1139,7 +1361,21 @@ createApp({
       });
 
       if (sourceCardId) {
-        trackCards.value = trackCards.value.filter(c => c.id !== sourceCardId);
+        const sourceCard = trackCards.value.find(c => c.id === sourceCardId);
+        const cType = (sourceCard?.challengeType || '').toLowerCase();
+        const isUpgradeOrMulti = cType === 'upgrade' || cType === 'multi';
+
+        if (isUpgradeOrMulti) {
+          showRetentionPopup(
+            cType === 'upgrade' ? 'UPGRADE CHALLENGE LOGGED' : 'MULTI CHALLENGE LOGGED',
+            `"${finalTitle}" has been added to your Display tab. Since this is an ${cType.toUpperCase()} challenge, this card remains in your Track tab for further tracking.`,
+            finalTitle,
+            selectedImg
+          );
+        } else {
+          trackCards.value = trackCards.value.filter(c => c.id !== sourceCardId);
+          showToast(`✓ Badge added to Display Archive!`);
+        }
       }
 
       persistState();
@@ -1176,7 +1412,21 @@ createApp({
       });
 
       if (sourceCardId) {
-        trackCards.value = trackCards.value.filter(c => c.id !== sourceCardId);
+        const sourceCard = trackCards.value.find(c => c.id === sourceCardId);
+        const cType = (sourceCard?.challengeType || '').toLowerCase();
+        const isUpgradeOrMulti = cType === 'upgrade' || cType === 'multi';
+
+        if (isUpgradeOrMulti) {
+          showRetentionPopup(
+            cType === 'upgrade' ? 'UPGRADE CHALLENGE LOGGED' : 'MULTI CHALLENGE LOGGED',
+            `"${finalTitle}" has been added to your Display tab. Since this is an ${cType.toUpperCase()} challenge, this card remains in your Track tab for future updates.`,
+            finalTitle,
+            selectedImg
+          );
+        } else {
+          trackCards.value = trackCards.value.filter(c => c.id !== sourceCardId);
+          showToast(`✓ Badge added to Display Archive!`);
+        }
       }
 
       persistState();
@@ -1189,12 +1439,10 @@ createApp({
       const threadId = String(card.threadId);
       const challenge = challengesData.value[threadId] || { name: card.title, type: card.challengeType || 'single', category: card.category || 'Other', mediaType: getCardMediaType(card, challengesData.value) };
       const badgeList = badgesData.value[threadId] || (card.badgeImg ? [card.badgeImg] : []);
+      const cType = (card.challengeType || challenge.type || 'single').toLowerCase();
+      const isRetainedType = cType === 'upgrade' || cType === 'multi';
 
       // 1. Genre:
-      // easy mode: first image link from the array of images stored in the badges database
-      // normal mode: second image link
-      // hard mode: third image link
-      // mastery: fourth image link
       if (isGenreCard(card, challengesData.value)) {
         const mode = (card.mode || 'easy').toLowerCase();
         const modeIndexMap = { easy: 0, normal: 1, hard: 2, mastery: 3 };
@@ -1214,8 +1462,15 @@ createApp({
         if (mode === 'mastery') {
           trackCards.value = trackCards.value.filter(c => c.id !== card.id);
           persistState();
+          showToast(`✓ Mastery badge added to Display Archive!`);
         } else {
           persistState();
+          showRetentionPopup(
+            'GENRE MODE BADGE LOGGED',
+            `"${card.title} [${mode.toUpperCase()}]" has been logged to your Display tab. Since this is a progressive Genre challenge, this card remains in your Track tab for your next tier/mode.`,
+            `${card.title} [${mode.toUpperCase()}]`,
+            selectedImg
+          );
           openEditModal(card);
         }
         closeContextMenu();
@@ -1223,8 +1478,6 @@ createApp({
       }
 
       // 2. Monthly:
-      // easy mode: first image link
-      // hard mode: second image link
       if (isMonthlyCard(card, challengesData.value)) {
         const mLower = (card.mode || '').toLowerCase();
         const titleLower = (card.title || '').toLowerCase();
@@ -1245,11 +1498,12 @@ createApp({
 
         trackCards.value = trackCards.value.filter(c => c.id !== card.id);
         persistState();
+        showToast(`✓ Monthly badge added to Display Archive!`);
         closeContextMenu();
         return;
       }
 
-      // 3. For every other challenge with more than one badge: ask the user
+      // 3. For challenges with more than one badge: ask the user
       if (badgeList.length > 1) {
         multiChoiceImages.value = badgeList;
         multiChoiceContext.value = {
@@ -1258,24 +1512,40 @@ createApp({
           challengeName: card.title,
           category: getCardCategory(card, challengesData.value),
           mediaType: getCardMediaType(card, challengesData.value),
-          sourceCardId: card.id
+          sourceCardId: card.id,
+          challengeType: cType,
+          isRetainedType
         };
         showMultiChoiceModal.value = true;
         closeContextMenu();
         return;
       }
 
+      // 4. Default / Single badge
+      const finalImg = card.badgeImg || badgeList[0] || '';
       displayBadges.value.unshift({
         id: 'display-' + Date.now(),
         threadId,
         commentLink: card.commentLink,
         title: card.title,
-        imgSrc: card.badgeImg || badgeList[0] || '',
+        imgSrc: finalImg,
         category: getCardCategory(card, challengesData.value),
         mediaType: getCardMediaType(card, challengesData.value)
       });
-      trackCards.value = trackCards.value.filter(c => c.id !== card.id);
-      persistState();
+
+      if (isRetainedType) {
+        persistState();
+        showRetentionPopup(
+          cType === 'upgrade' ? 'UPGRADE CHALLENGE LOGGED' : 'MULTI-TIER CHALLENGE LOGGED',
+          `"${card.title}" has been added to your Display tab. Because this is an [${cType.toUpperCase()}] challenge, the card stays in your Track tab for future updates.`,
+          card.title,
+          finalImg
+        );
+      } else {
+        trackCards.value = trackCards.value.filter(c => c.id !== card.id);
+        persistState();
+        showToast(`✓ Badge added to Display Archive!`);
+      }
       closeContextMenu();
     };
 
@@ -1504,6 +1774,11 @@ createApp({
       toggleReviewCard,
       completeCard,
       persistState,
+      // Toast & Retention Notice
+      toastMessage,
+      showToast,
+      retentionNotice,
+      showRetentionPopup,
       // Sorting & Filters
       sortBy,
       filterHasTodos,
@@ -1516,11 +1791,20 @@ createApp({
       filteredStatusOptions,
       filteredCategoryOptions,
       resetAllFilters,
-      // Notepad
+      applyFilters,
+      onAddAnimeCardChange,
+      // Notepad Multi-Notes
       showNotepadDrawer,
-      notepadContent,
+      notesList,
+      activeNoteId,
+      activeNote,
       toggleNotepad,
       notepadWordCount,
+      createNewNote,
+      deleteNote,
+      copyNoteContent,
+      copyActiveNote,
+      clearActiveNote,
       saveNotepad,
       copyNotepadText,
       clearNotepadText

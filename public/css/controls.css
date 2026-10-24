@@ -321,6 +321,63 @@
   background: rgba(243, 139, 168, 0.15) !important;
 }
 
+.retro-btn-apply-filters {
+  width: 100%;
+  margin-top: 12px;
+  padding: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  border-color: var(--retro-cyan) !important;
+  color: var(--retro-cyan) !important;
+  background: transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.retro-btn-apply-filters:hover {
+  background: rgba(137, 180, 250, 0.18) !important;
+  box-shadow: 2px 2px 0px var(--crust);
+}
+
+.filter-radio-block {
+  margin-bottom: 12px;
+}
+
+.filter-radio-group {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.filter-radio-btn {
+  flex: 1;
+  min-width: 50px;
+  text-align: center;
+  padding: 5px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--crust);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: 2px;
+  transition: all 0.15s ease;
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.filter-radio-btn:hover {
+  border-color: var(--retro-cyan);
+  color: var(--text-main);
+}
+
+.filter-radio-btn.active {
+  background: var(--retro-cyan);
+  border-color: var(--retro-cyan);
+  color: var(--crust);
+  font-weight: bold;
+}
+
 /* Dedicated Filter Dropdowns Bar */
 .filter-dropdowns-bar {
   padding: 10px 14px;
