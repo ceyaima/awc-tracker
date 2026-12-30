@@ -1,4 +1,11 @@
-import { writeDataToFile, readDataFromFile, exportJsonFile } from './storage.js';
+import {
+  fetchCurrentUser,
+  loginUser,
+  registerUser,
+  logoutUser,
+  syncUserDataToDb,
+  updateDisplayBadgeInDb
+} from './storage.js';
 import { extractThreadId, getAniListUrl } from './helpers.js';
 import {
   fetchAniListCompleted,
@@ -32,10 +39,11 @@ createApp({
     const challengesData = ref({});
     const badgesData = ref({});
 
-    // User Accounts State
-    const allUsersData = ref({});
+    // User Accounts State (Authenticated via Passport.js + MongoDB)
     const currentUser = ref('');
     const showAuthModal = ref(false);
+    const authMode = ref('login'); // 'login' | 'register'
+    const authLoading = ref(false);
     const authForm = ref({ username: '', password: '' });
     const authError = ref('');
 
@@ -217,14 +225,13 @@ createApp({
 
     const clearNotepadText = clearActiveNote;
 
+    let notepadSyncTimer = null;
     const saveNotepad = () => {
-      try {
-        const userKey = currentUser.value ? currentUser.value.toLowerCase().trim() : 'guest';
-        localStorage.setItem('awc_notes_' + userKey, JSON.stringify(notesList.value));
-        localStorage.setItem('awc_active_note_' + userKey, activeNoteId.value);
-        localStorage.setItem('awc_notepad_' + userKey, activeNote.value?.content || '');
-      } catch (e) {}
-      persistState();
+      if (!currentUser.value) return;
+      clearTimeout(notepadSyncTimer);
+      notepadSyncTimer = setTimeout(() => {
+        persistState();
+      }, 450);
     };
 
     const profile = ref({ place: '#---', rank: 'Rank', points: '0 pts' });
@@ -287,7 +294,7 @@ createApp({
 
     const showEditBadgeModal = ref(false);
     const editingBadgeItem = ref(null);
-    const editBadgeImageForm = ref({ imgSrc: '' });
+    const editBadgeImageForm = ref({ title: '', imgSrc: '' });
 
     // AWC Profile Scraping Modal State
     const showAwcImportModal = ref(false);
@@ -586,79 +593,91 @@ createApp({
 
     const persistState = async () => {
       if (!currentUser.value) return;
-      const userKey = currentUser.value.toLowerCase().trim();
-      if (!allUsersData.value[userKey]) allUsersData.value[userKey] = {};
-
-      allUsersData.value[userKey].profile = profile.value;
-      allUsersData.value[userKey].display = displayBadges.value;
-      allUsersData.value[userKey].track = trackCards.value;
-      allUsersData.value[userKey].todoList = todoList.value;
-      allUsersData.value[userKey].notepad = activeNote.value?.content || '';
-      allUsersData.value[userKey].notes = notesList.value;
-      allUsersData.value[userKey].activeNoteId = activeNoteId.value;
-
-      await writeDataToFile({
-        lastActiveUser: currentUser.value,
-        users: allUsersData.value
-      });
+      try {
+        await syncUserDataToDb({
+          profile: profile.value,
+          display: displayBadges.value,
+          track: trackCards.value,
+          todoList: todoList.value,
+          notes: notesList.value,
+          activeNoteId: activeNoteId.value
+        });
+      } catch (err) {
+        console.error('MongoDB auto-sync failed:', err);
+        if (err && err.status === 401) {
+          currentUser.value = '';
+          showAuthModal.value = true;
+          authError.value = 'Your session expired. Please log in again.';
+        } else {
+          showToast('! Sync failed: ' + (err.message || 'MongoDB unavailable'), 4000);
+        }
+      }
     };
 
-    const loadUserData = async (username) => {
-      const userKey = username.toLowerCase().trim();
-      currentUser.value = username;
-      const uData = allUsersData.value[userKey] || {};
+    const applyUserBundle = (uData) => {
+      const data = uData || {};
+      profile.value = data.profile || { place: '#---', rank: 'Rank', points: '0 pts' };
+      displayBadges.value = Array.isArray(data.display) ? data.display : [];
+      trackCards.value = Array.isArray(data.track) ? data.track : [];
+      todoList.value = Array.isArray(data.todoList) ? data.todoList : [];
 
-      profile.value = uData.profile || { place: '#---', rank: 'Rank', points: '0 pts' };
-      displayBadges.value = uData.display || [];
-      trackCards.value = uData.track || [];
-      todoList.value = uData.todoList || [];
-      
-      // Load Notes
-      let loadedNotes = uData.notes;
-      if (!loadedNotes) {
-        try {
-          const raw = localStorage.getItem('awc_notes_' + userKey);
-          if (raw) loadedNotes = JSON.parse(raw);
-        } catch (e) {}
-      }
-      if (Array.isArray(loadedNotes) && loadedNotes.length > 0) {
-        notesList.value = loadedNotes;
-      } else if (uData.notepad || localStorage.getItem('awc_notepad_' + userKey)) {
-        notesList.value = [{
-          id: 'note-1',
-          title: 'Note 1',
-          content: uData.notepad || localStorage.getItem('awc_notepad_' + userKey) || ''
-        }];
+      if (Array.isArray(data.notes) && data.notes.length > 0) {
+        notesList.value = data.notes;
       } else {
         notesList.value = [{ id: 'note-1', title: 'Note 1', content: '' }];
       }
 
-      const savedActiveId = uData.activeNoteId || localStorage.getItem('awc_active_note_' + userKey);
-      if (savedActiveId && notesList.value.some(n => n.id === savedActiveId)) {
-        activeNoteId.value = savedActiveId;
+      if (data.activeNoteId && notesList.value.some(n => n.id === data.activeNoteId)) {
+        activeNoteId.value = data.activeNoteId;
       } else {
         activeNoteId.value = notesList.value[0].id;
       }
-
-      userAnimeList.value = [];
 
       trackCards.value.forEach(card => {
         const count = getCardTodoList(card).length;
         if (count > 0) card.hadTodos = true;
       });
+    };
 
+    const clearLocalUserState = () => {
+      currentUser.value = '';
+      profile.value = { place: '#---', rank: 'Rank', points: '0 pts' };
+      displayBadges.value = [];
+      trackCards.value = [];
+      todoList.value = [];
+      notesList.value = [{ id: 'note-1', title: 'Note 1', content: '' }];
+      activeNoteId.value = 'note-1';
+      userAnimeList.value = [];
+    };
+
+    const loadUserData = async (username, uData = null) => {
+      currentUser.value = username;
+      if (uData) {
+        applyUserBundle(uData);
+      }
+
+      userAnimeList.value = [];
       syncBadgesWithJson();
 
       const awcStats = await fetchAwcProfile(username);
       if (awcStats) {
-        if (awcStats.place && awcStats.place !== '#---' && awcStats.place !== '#1') {
+        let profileUpdated = false;
+        if (awcStats.place && awcStats.place !== '#---' && awcStats.place !== '#1' && profile.value.place !== awcStats.place) {
           profile.value.place = awcStats.place;
+          profileUpdated = true;
         } else if (awcStats.place && (!profile.value.place || profile.value.place === '#---')) {
           profile.value.place = awcStats.place;
+          profileUpdated = true;
         }
-        if (awcStats.rank) profile.value.rank = awcStats.rank;
-        if (awcStats.points) profile.value.points = awcStats.points;
-        persistState();
+        if (awcStats.rank && profile.value.rank !== awcStats.rank) {
+          profile.value.rank = awcStats.rank;
+          profileUpdated = true;
+        }
+        if (awcStats.points && profile.value.points !== awcStats.points) {
+          profile.value.points = awcStats.points;
+          profileUpdated = true;
+        }
+        if (profileUpdated) persistState();
       }
 
       fetchAniListCompletedData();
@@ -676,69 +695,76 @@ createApp({
       }
     };
 
-    const handleAuthSubmit = () => {
+    const handleAuthSubmit = async () => {
       authError.value = '';
       const u = authForm.value.username.trim();
-      const p = authForm.value.password.trim();
+      const p = authForm.value.password;
       if (!u || !p) {
         authError.value = 'Please provide both username and password.';
         return;
       }
-
-      const userKey = u.toLowerCase();
-      const existing = allUsersData.value[userKey];
-
-      if (existing) {
-        if (existing.password !== p) {
-          authError.value = 'Incorrect password for this user.';
-          return;
-        }
-      } else {
-        allUsersData.value[userKey] = {
-          username: u,
-          password: p,
-          profile: { place: '#---', rank: 'Rank', points: '0 pts' },
-          display: [],
-          track: [],
-          todoList: []
-        };
+      if (authMode.value === 'register' && p.length < 6) {
+        authError.value = 'Password must be at least 6 characters.';
+        return;
       }
 
-      loadUserData(u);
-      showAuthModal.value = false;
-      authForm.value = { username: '', password: '' };
-      persistState();
+      authLoading.value = true;
+      try {
+        const result = authMode.value === 'register'
+          ? await registerUser(u, p)
+          : await loginUser(u, p);
+
+        if (result && result.user) {
+          showAuthModal.value = false;
+          authForm.value = { username: '', password: '' };
+          await loadUserData(result.user.username, result.data);
+          showToast(authMode.value === 'register'
+            ? `✓ Account created & synced as ${result.user.username}`
+            : `✓ Signed in as ${result.user.username}`);
+        }
+      } catch (err) {
+        authError.value = err.message || 'Authentication failed.';
+      } finally {
+        authLoading.value = false;
+      }
     };
 
-    const openAuthModal = () => {
+    const openAuthModal = (mode = 'login') => {
       authError.value = '';
+      authMode.value = mode === 'register' ? 'register' : 'login';
       authForm.value = { username: currentUser.value || '', password: '' };
       showAuthModal.value = true;
     };
 
-    const exportUserDataAsJson = () => {
-      exportJsonFile({
-        version: "5.0",
-        exportedAt: new Date().toISOString(),
-        username: currentUser.value,
-        profile: profile.value,
-        display: displayBadges.value,
-        track: trackCards.value,
-        todoList: todoList.value,
-        notes: notesList.value,
-        activeNoteId: activeNoteId.value
-      }, `awc_backup_${currentUser.value || 'data'}_${new Date().toISOString().slice(0, 10)}.json`);
+    const handleLogout = async () => {
+      try {
+        await logoutUser();
+      } catch (err) {
+        console.warn('Logout warning:', err.message);
+      }
+      clearTimeout(notepadSyncTimer);
+      clearLocalUserState();
+      authMode.value = 'login';
+      authError.value = '';
+      authForm.value = { username: '', password: '' };
+      showAuthModal.value = true;
+      showToast('Signed out.');
     };
 
     const handleImportJsonFile = (event) => {
-      const file = event.target.files[0];
+      const file = event.target.files?.[0];
       if (!file) return;
 
       const reader = new FileReader();
-      reader.onload = (e) => {
+      reader.onload = async (e) => {
         try {
           const data = JSON.parse(e.target.result);
-          if (data.profile) profile.value = data.profile;
+          if (!data || typeof data !== 'object' || Array.isArray(data)) {
+            throw new Error('Backup file must contain a JSON object.');
+          }
+          if (data.profile && typeof data.profile === 'object' && !Array.isArray(data.profile)) {
+            profile.value = data.profile;
+          }
           if (Array.isArray(data.display)) displayBadges.value = data.display;
           if (Array.isArray(data.track)) trackCards.value = data.track;
           if (Array.isArray(data.todoList)) todoList.value = data.todoList;
@@ -748,10 +774,10 @@ createApp({
           }
 
           syncBadgesWithJson();
-          persistState();
-          showToast('Data successfully restored from backup.');
+          await persistState();
+          showToast('Data successfully imported & synced.');
         } catch (err) {
-          alert('Could not parse JSON backup file: ' + err.message);
+          showToast('! Could not parse JSON backup: ' + err.message, 4000);
         }
       };
       reader.readAsText(file);
@@ -1283,16 +1309,35 @@ createApp({
         isDbLoading.value = false;
       }
 
-      const store = await readDataFromFile();
-      if (store && store.users) {
-        allUsersData.value = store.users;
-        if (store.lastActiveUser && allUsersData.value[store.lastActiveUser.toLowerCase()]) {
-          await loadUserData(store.lastActiveUser);
-        } else {
+      // Read SSR initial state rendered by Pug from MongoDB for req.user._id
+      let initialState = null;
+      try {
+        const el = document.getElementById('initial-state');
+        if (el && el.textContent) {
+          initialState = JSON.parse(el.textContent);
+        }
+      } catch (e) {
+        console.warn('Could not parse initial state:', e);
+      }
+
+      if (initialState && initialState.dbError) {
+        dbError.value = initialState.dbError;
+      }
+
+      if (initialState && initialState.authenticated && initialState.user) {
+        await loadUserData(initialState.user.username, initialState.data);
+      } else {
+        try {
+          const me = await fetchCurrentUser();
+          if (me && me.authenticated && me.user) {
+            await loadUserData(me.user.username, me.data);
+          } else {
+            showAuthModal.value = true;
+          }
+        } catch (e) {
+          if (!dbError.value) dbError.value = e.message || 'Unable to reach MongoDB.';
           showAuthModal.value = true;
         }
-      } else {
-        showAuthModal.value = true;
       }
 
       syncBadgesWithDb();
@@ -1310,6 +1355,7 @@ createApp({
       document.addEventListener('click', handleDocumentClick);
 
       onBeforeUnmount(() => {
+        clearTimeout(notepadSyncTimer);
         document.removeEventListener('click', handleDocumentClick);
         window.removeEventListener('keydown', handleGlobalKeydown);
       });
@@ -1345,8 +1391,9 @@ createApp({
       if (!multiChoiceContext.value) return;
       const { threadId, commentLink, challengeName, category, mediaType, sourceCardId } = multiChoiceContext.value;
 
-      const titleSuffix = modeLabel ? ` [${modeLabel}]` : '';
-      const finalTitle = titleSuffix && !challengeName.toUpperCase().includes('MODE')
+      const titleSuffix = modeLabel ? `: ${modeLabel}` : '';
+      const upperName = challengeName.toUpperCase();
+      const finalTitle = titleSuffix && !upperName.includes('MODE') && !upperName.includes('MASTERY')
         ? `${challengeName}${titleSuffix}`
         : challengeName;
 
@@ -1391,13 +1438,14 @@ createApp({
 
       let titleSuffix = '';
       if (isGenre) {
-        const genreModes = [' [EASY MODE]', ' [NORMAL MODE]', ' [HARD MODE]', ' [MASTERY]'];
+        const genreModes = [': EASY MODE', ': NORMAL MODE', ': HARD MODE', ': MASTERY'];
         titleSuffix = genreModes[idx] || '';
       } else if (isMonthly) {
-        titleSuffix = idx === 1 ? ' [HARD MODE]' : ' [EASY MODE]';
+        titleSuffix = idx === 1 ? ': HARD MODE' : ': EASY MODE';
       }
 
-      const finalTitle = titleSuffix && !challengeName.toUpperCase().includes('MODE')
+      const upperName = challengeName.toUpperCase();
+      const finalTitle = titleSuffix && !upperName.includes('MODE') && !upperName.includes('MASTERY')
         ? `${challengeName}${titleSuffix}`
         : challengeName;
 
@@ -1449,11 +1497,13 @@ createApp({
         const badgeIndex = modeIndexMap[mode] ?? 0;
         const selectedImg = badgeList[badgeIndex] || badgeList[0] || card.badgeImg || '';
 
+        const modeTitle = `${card.title}: ${mode.toUpperCase()}`;
+
         displayBadges.value.unshift({
           id: 'display-' + Date.now(),
           threadId,
           commentLink: card.commentLink,
-          title: `${card.title} [${mode.toUpperCase()}]`,
+          title: modeTitle,
           imgSrc: selectedImg,
           category: 'Genre',
           mediaType: getCardMediaType(card, challengesData.value)
@@ -1467,8 +1517,8 @@ createApp({
           persistState();
           showRetentionPopup(
             'GENRE MODE BADGE LOGGED',
-            `"${card.title} [${mode.toUpperCase()}]" has been logged to your Display tab. Since this is a progressive Genre challenge, this card remains in your Track tab for your next tier/mode.`,
-            `${card.title} [${mode.toUpperCase()}]`,
+            `"${modeTitle}" has been logged to your Display tab. Since this is a progressive Genre challenge, this card remains in your Track tab for your next tier/mode.`,
+            modeTitle,
             selectedImg
           );
           openEditModal(card);
@@ -1490,7 +1540,7 @@ createApp({
           id: 'display-' + Date.now(),
           threadId,
           commentLink: card.commentLink,
-          title: card.title.toUpperCase().includes('MODE') ? card.title : `${card.title} [${modeLabel}]`,
+          title: card.title.toUpperCase().includes('MODE') ? card.title : `${card.title}: ${modeLabel}`,
           imgSrc: selectedImg,
           category: 'Monthly',
           mediaType: getCardMediaType(card, challengesData.value)
@@ -1604,22 +1654,40 @@ createApp({
 
     const openEditDisplayBadgeModal = (badge) => {
       editingBadgeItem.value = badge;
-      editBadgeImageForm.value = { imgSrc: badge.imgSrc || '' };
+      editBadgeImageForm.value = {
+        title: badge.title || '',
+        imgSrc: badge.imgSrc || ''
+      };
       showEditBadgeModal.value = true;
     };
 
-    const saveDisplayBadgeEdit = () => {
+    const saveDisplayBadgeEdit = async () => {
       if (!editingBadgeItem.value) return;
+      const target = editingBadgeItem.value;
+      const newTitle = editBadgeImageForm.value.title.trim() || target.title;
       const newImg = editBadgeImageForm.value.imgSrc.trim();
-      editingBadgeItem.value.imgSrc = newImg;
 
-      const tid = String(editingBadgeItem.value.threadId);
-      if (tid) {
+      target.title = newTitle;
+      target.imgSrc = newImg;
+
+      const tid = String(target.threadId);
+      if (tid && newImg) {
         if (!badgesData.value[tid]) badgesData.value[tid] = [];
         if (!badgesData.value[tid].includes(newImg)) badgesData.value[tid].unshift(newImg);
       }
 
-      persistState();
+      if (currentUser.value && target.id) {
+        try {
+          await updateDisplayBadgeInDb(target.id, { title: newTitle, imgSrc: newImg });
+        } catch (err) {
+          // Fall back to full user sync (e.g. if badge was just added)
+          await persistState();
+        }
+      } else {
+        await persistState();
+      }
+
+      showToast('✓ Display badge updated.');
       showEditBadgeModal.value = false;
       editingBadgeItem.value = null;
     };
@@ -1671,11 +1739,13 @@ createApp({
       searchQuery,
       currentUser,
       showAuthModal,
+      authMode,
+      authLoading,
       authForm,
       authError,
       openAuthModal,
       handleAuthSubmit,
-      exportUserDataAsJson,
+      handleLogout,
       handleImportJsonFile,
       showAwcImportModal,
       awcImportUrl,

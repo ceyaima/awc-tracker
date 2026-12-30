@@ -166,7 +166,7 @@
   font-size: 10px;
   color: var(--text-main);
   z-index: 100;
-  transition: opacity 0.15s ease;
+  transition: opacity 0.15s ease 0.14s, visibility 0s linear 0.29s;
   pointer-events: auto;
   white-space: nowrap;
 }
@@ -174,16 +174,17 @@
 .stat-tooltip::before {
   content: '';
   position: absolute;
-  top: -8px;
-  left: 0;
-  right: 0;
-  height: 8px;
+  top: -10px;
+  left: -6px;
+  right: -6px;
+  height: 10px;
 }
 
 .stat-pill-container:hover .stat-tooltip,
 .stat-tooltip:hover {
   visibility: visible;
   opacity: 1;
+  transition: opacity 0.12s ease 0s, visibility 0s linear 0s;
 }
 
 .classic-tooltip {
@@ -219,6 +220,16 @@
   outline: 1px dashed var(--retro-cyan);
 }
 
+.season-stat-item:hover::after {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: -24px;
+  right: -24px;
+  height: 14px;
+  z-index: 299;
+}
+
 .season-code {
   font-weight: 700;
   color: var(--retro-cyan);
@@ -230,7 +241,8 @@
 }
 
 .season-popover {
-  display: none;
+  visibility: hidden;
+  opacity: 0;
   position: absolute;
   bottom: calc(100% + 4px);
   left: 50%;
@@ -247,33 +259,16 @@
   white-space: normal;
   text-align: left;
   border-radius: 2px;
-  pointer-events: auto;
-}
-
-/* Invisible bridge so mouse moving from stat item into popover never leaves hover */
-.season-popover::before {
-  content: '';
-  position: absolute;
-  top: 100%;
-  left: -15px;
-  right: -15px;
-  height: 14px;
-  pointer-events: auto;
-}
-
-.season-popover::after {
-  content: '';
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  border: 6px solid transparent;
-  border-top-color: var(--retro-cyan);
+  pointer-events: none;
+  transition: opacity 0.15s ease 0.14s, visibility 0s linear 0.29s;
 }
 
 .season-stat-item:hover .season-popover,
 .season-popover:hover {
-  display: block;
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 0.12s ease 0s, visibility 0s linear 0s;
 }
 
 .season-popover-title {

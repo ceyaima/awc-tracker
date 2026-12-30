@@ -42,13 +42,15 @@ html(lang="en")
             span.pill-dot •
             span.pill-points {{ profile.points || '0 pts' }}
 
-          // Active User Status & Switcher
+          // Active User Status & Auth Controls
           .user-switch-bar
             span
               | USER: 
               strong {{ currentUser || 'NONE' }}
-            button.retro-btn.btn-sm(@click="openAuthModal" style="padding: 2px 6px;")
-              | SWITCH USER
+            button.retro-btn.btn-sm(@click="openAuthModal('login')" style="padding: 2px 6px;")
+              | {{ currentUser ? 'SWITCH USER' : 'LOGIN' }}
+            button.retro-btn.btn-sm.retro-btn-danger(v-if="currentUser" @click="handleLogout" style="padding: 2px 6px;")
+              | LOGOUT
 
       // 2. Controls Section
       .retro-box.controls-bar
@@ -171,15 +173,8 @@ html(lang="en")
               path(d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71")
               path(d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71")
 
-          // EXPORT JSON ICON BUTTON
-          button.retro-btn.btn-icon(@click="exportUserDataAsJson" title="Export Backup (JSON)")
-            svg(width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square")
-              path(d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4")
-              polyline(points="17 8 12 3 7 8")
-              line(x1="12" y1="3" x2="12" y2="15")
-
-          // IMPORT JSON ICON BUTTON
-          label.retro-btn.btn-icon(style="margin: 0; cursor: pointer;" title="Import Backup (JSON)")
+          // IMPORT JSON ICON BUTTON (Track View Only)
+          label.retro-btn.btn-icon(v-if="activeTab === 'track'" style="margin: 0; cursor: pointer;" title="Import Backup (JSON)")
             svg(width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square")
               path(d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4")
               polyline(points="7 10 12 15 17 10")
@@ -586,8 +581,6 @@ html(lang="en")
                     @input="saveNotepad" 
                     placeholder="NOTE TITLE..."
                   )
-                  button.retro-btn.btn-sm.note-copy-pill(@click="copyActiveNote" title="Copy this note")
-                    | ⧉ COPY
                 textarea.notepad-textarea(
                   v-if="activeNote"
                   v-model="activeNote.content" 
@@ -595,7 +588,7 @@ html(lang="en")
                   placeholder="Enter quick notes, challenge progress, AniList codes, or badge links... (Press 'V' or ✕ to close)"
                 )
             .notepad-footer
-              span.notepad-hint > AUTO-SAVED LOCALLY • PERSISTS ACROSS SESSIONS
+              span.notepad-hint > AUTO-SYNCED TO MONGODB • AVAILABLE ON ALL YOUR DEVICES
 
       // TO-DO LIST SIDEBAR (Inside #app with opening & closing animations)
       transition(name="todo-drawer")
@@ -718,23 +711,39 @@ html(lang="en")
       // MODAL: USER AUTH (Inside #app)
       .modal-backdrop(v-if="showAuthModal")
         .retro-box.modal-window
-          h3.modal-title > USER LOGIN / SWITCH
-          p.modal-desc Enter your AniList username and login password:
+          h3.modal-title > {{ authMode === 'register' ? 'CREATE ACCOUNT' : 'USER LOGIN' }}
+          .todo-view-tabs(style="margin-bottom: 12px;")
+            button.retro-btn.btn-sm.todo-tab-btn(
+              type="button"
+              @click="authMode = 'login'; authError = '';"
+              :class="{ active: authMode === 'login' }"
+            ) [ LOGIN ]
+            button.retro-btn.btn-sm.todo-tab-btn(
+              type="button"
+              @click="authMode = 'register'; authError = '';"
+              :class="{ active: authMode === 'register' }"
+            ) [ REGISTER ]
+
+          p.modal-desc
+            | {{ authMode === 'register' ? 'Create an account to auto-sync your challenges and badges across devices:' : 'Sign in with your AniList username and password:' }}
 
           form(@submit.prevent="handleAuthSubmit")
-            label(style="font-size: 10px; color: var(--text-muted); display: block; margin-bottom: 4px;") ANILIST USERNAME
+            label(style="font-size: 10px; color: var(--text-muted); display: block; margin-bottom: 4px;") USERNAME
             input.retro-input(
               v-model="authForm.username" 
               type="text" 
+              autocomplete="username"
               placeholder="e.g. croixph" 
               style="width: 100%; font-size: 12px; margin-bottom: 12px;" 
               autofocus
             )
 
-            label(style="font-size: 10px; color: var(--text-muted); display: block; margin-bottom: 4px;") USER PASSWORD
+            label(style="font-size: 10px; color: var(--text-muted); display: block; margin-bottom: 4px;")
+              | {{ authMode === 'register' ? 'PASSWORD (MIN 6 CHARS)' : 'PASSWORD' }}
             input.retro-input(
               v-model="authForm.password" 
               type="password" 
+              :autocomplete="authMode === 'register' ? 'new-password' : 'current-password'"
               placeholder="••••••••" 
               style="width: 100%; font-size: 12px; margin-bottom: 12px;"
             )
@@ -743,8 +752,8 @@ html(lang="en")
 
             .modal-actions
               button.retro-btn.btn-sm(v-if="currentUser" type="button" @click="showAuthModal = false") CANCEL
-              button.retro-btn.btn-sm(type="submit" style="border-color: var(--retro-mauve); color: var(--retro-mauve); font-weight: bold;")
-                | LOGIN / SWITCH
+              button.retro-btn.btn-sm(type="submit" :disabled="authLoading" style="border-color: var(--retro-mauve); color: var(--retro-mauve); font-weight: bold;")
+                | {{ authLoading ? 'SYNCING...' : (authMode === 'register' ? 'REGISTER & SYNC' : 'LOGIN') }}
 
       // MODAL: ADD ANIME/MANGA TO TO-DO (Inside #app)
       .modal-backdrop(v-if="showAddAnimeModal" @click.self="showAddAnimeModal = false")
@@ -802,23 +811,31 @@ html(lang="en")
               button.retro-btn.btn-sm(type="submit" style="border-color: var(--retro-red); color: var(--retro-red); font-weight: bold;")
                 | + ADD {{ currentTargetMediaType.toUpperCase() }}
 
-      // MODAL: EDIT DISPLAY BADGE LINK (Inside #app)
+      // MODAL: EDIT DISPLAY BADGE (Inside #app)
       .modal-backdrop(v-if="showEditBadgeModal" @click.self="showEditBadgeModal = false")
         .retro-box.modal-window
-          h3.modal-title > Edit Display Badge Link
+          h3.modal-title > Edit Display Badge
           p.modal-desc
-            | Assign or update the badge image link for 
+            | Update the challenge name or badge image link for 
             strong {{ editingBadgeItem ? editingBadgeItem.title : '' }}
             | :
 
           form(@submit.prevent="saveDisplayBadgeEdit")
+            label(style="font-size: 10px; color: var(--text-muted); display: block; margin-bottom: 4px;") CHALLENGE / BADGE TITLE
+            input.retro-input(
+              v-model="editBadgeImageForm.title" 
+              type="text" 
+              placeholder="Challenge name" 
+              style="width: 100%; font-size: 12px; margin-bottom: 12px;" 
+              autofocus
+            )
+
             label(style="font-size: 10px; color: var(--text-muted); display: block; margin-bottom: 4px;") BADGE IMAGE URL
             input.retro-input(
               v-model="editBadgeImageForm.imgSrc" 
               type="text" 
               placeholder="https://i.postimg.cc/.../badge.png" 
-              style="width: 100%; font-size: 12px; margin-bottom: 8px;" 
-              autofocus
+              style="width: 100%; font-size: 12px; margin-bottom: 8px;"
             )
 
             div(v-if="editBadgeImageForm.imgSrc" style="text-align: center; margin: 12px 0; padding: 10px; background: var(--crust); border: 1px solid var(--border);")
@@ -828,7 +845,7 @@ html(lang="en")
             .modal-actions
               button.retro-btn.btn-sm(type="button" @click="showEditBadgeModal = false") CANCEL
               button.retro-btn.btn-sm(type="submit" style="border-color: var(--retro-cyan); color: var(--retro-cyan); font-weight: bold;")
-                | UPDATE BADGE
+                | SAVE CHANGES
 
       // MODAL: ADD THREAD COMMENT (Inside #app)
       .modal-backdrop(v-if="showAddModal" @click.self="showAddModal = false")
@@ -980,7 +997,7 @@ html(lang="en")
             @click="openEditDisplayBadgeModal(contextMenu.targetItem); closeContextMenu();" 
             style="color: var(--retro-cyan);"
           )
-            | ✎ EDIT BADGE LINK
+            | ✎ EDIT BADGE
 
         .context-item(
           @click="promptDelete(contextMenu.targetItem, contextMenu.type)" 
@@ -1027,4 +1044,5 @@ html(lang="en")
           span.toast-icon ★
           span.toast-text {{ toastMessage }}
 
+    script#initial-state(type="application/json")!= serializedInitialState || '{"authenticated":false,"user":null,"data":null,"dbError":null}'
     script(type="module" src="/js/app.js")

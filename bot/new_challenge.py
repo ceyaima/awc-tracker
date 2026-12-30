@@ -1,0 +1,418 @@
+import argparse
+import os
+import re
+import sys
+import time
+from typing import Any
+from dotenv import load_dotenv
+from pymongo import MongoClient
+import requests
+
+# Load environment variables
+load_dotenv()
+
+MONGO_URI = os.getenv("MONGO_URI")
+if not MONGO_URI:
+    print("[!] Error: MONGO_URI is not set in environment or .env file.", file=sys.stderr)
+    sys.exit(1)
+
+API_URL = "https://graphql.anilist.co"
+
+HEADERS = {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "User-Agent": "AWC-Tracker/1.0",
+}
+
+# AniList Masterlist Activity IDs
+ANIME_MASTERLIST_ID = 26266744
+MANGA_MASTERLIST_ID = 29647185
+GACHA_FORUM_ID = "67067"
+
+# GraphQL Queries
+QUERY_USER_ID = """
+query ($name: String) {
+  User (name: $name) {
+    id
+    name
+  }
+}
+"""
+
+QUERY_USER_ACTIVITIES = """
+query ($userId: Int) {
+  Page (page: 1, perPage: 10) {
+    activities (userId: $userId, sort: ID_DESC) {
+      __typename
+      ... on TextActivity {
+        id
+        text
+        createdAt
+      }
+      ... on MessageActivity {
+        id
+        message
+        createdAt
+      }
+    }
+  }
+}
+"""
+
+QUERY_ACTIVITY_BY_ID = """
+query ($id: Int) {
+  Activity (id: $id) {
+    ... on TextActivity {
+      id
+      text
+    }
+    ... on MessageActivity {
+      id
+      message
+    }
+  }
+}
+"""
+
+QUERY_THREAD = """
+query ($id: Int) {
+  Thread (id: $id) {
+    id
+    title
+    body
+  }
+}
+"""
+
+# Matches all image types used on AniList in document order
+IMAGE_REGEX = re.compile(
+    r'img\s*\d*%?\s*\(\s*(https?://[^\)\s]+)\s*\)'
+    r'|!\[.*?\]\(\s*(https?://[^\)\s]+)\s*\)'
+    r'|<img\b[^>]*?\bsrc=["\']?(https?://[^\s"\'>]+)["\']?'
+    r'|\[img\]\s*(https?://[^\[\s]+)\s*\[/img\]'
+    r'|(https?://[^\s"\'<>\)]+?\.(?:png|jpe?g|gif|webp|svg)(?:\?[^\s"\'<>\)]*)?)',
+    re.IGNORECASE,
+)
+
+MONTHS = [
+    "january", "february", "march", "april", "may", "june",
+    "july", "august", "september", "october", "november", "december"
+]
+
+SEASONS = ["winter", "spring", "summer", "fall", "autumn"]
+
+
+def get_mongo_db(client: MongoClient):
+    """Retrieves the default database from the URI or falls back to 'awc'."""
+    db_name = os.getenv("MONGO_DB_NAME")
+    if db_name:
+        return client[db_name]
+    try:
+        return client.get_default_database()
+    except Exception:
+        return client["awc"]
+
+
+def send_graphql_request(session: requests.Session, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+    """Sends a GraphQL request with automatic retry handling for rate limits (HTTP 429)."""
+    while True:
+        try:
+            response = session.post(
+                API_URL,
+                json={"query": query, "variables": variables},
+                headers=HEADERS,
+                timeout=20,
+            )
+            if response.status_code == 429:
+                retry_after = int(response.headers.get("Retry-After", 5))
+                print(f"  [!] Rate limited. Waiting {retry_after}s...", file=sys.stderr)
+                time.sleep(retry_after)
+                continue
+
+            response.raise_for_status()
+            return response.json()
+        except requests.RequestException as e:
+            print(f"  [!] Request error: {e}", file=sys.stderr)
+            raise
+
+
+def extract_images_from_text(text: str) -> list[str]:
+    """Extracts all image URLs in exact document order without duplicate overlapping matches."""
+    images = []
+    seen_positions = set()
+    for match in IMAGE_REGEX.finditer(text):
+        url = next(g for g in match.groups() if g is not None)
+        if match.start() not in seen_positions:
+            seen_positions.add(match.start())
+            images.append(url.strip())
+    return images
+
+
+def get_latest_announcement(session: requests.Session, username: str = "AWC") -> tuple[str, str]:
+    """
+    Finds the most recent activity from the user and extracts the first forum thread link
+    and challenge name.
+    """
+    print(f"[*] Fetching user ID for '{username}'...")
+    res = send_graphql_request(session, QUERY_USER_ID, {"name": username})
+    user = res.get("data", {}).get("User")
+    if not user:
+        raise ValueError(f"Could not find AniList user '{username}'.")
+
+    user_id = user["id"]
+    print(f"[*] Fetching activities for user '{username}' (ID: {user_id})...")
+    res = send_graphql_request(session, QUERY_USER_ACTIVITIES, {"userId": user_id})
+    activities = res.get("data", {}).get("Page", {}).get("activities", [])
+
+    for act in activities:
+        body = act.get("text") or act.get("message") or ""
+        if not body:
+            continue
+
+        # Look for Markdown link: [Challenge Name](https://anilist.co/forum/thread/ID)
+        md_match = re.search(
+            r'\[([^\]]+)\]\(\s*https?://(?:www\.)?anilist\.co/forum/thread/(\d+)[^\)\s]*\s*\)',
+            body,
+            re.IGNORECASE,
+        )
+        if md_match:
+            raw_name, thread_id = md_match.group(1), md_match.group(2)
+            clean_name = re.sub(r'<[^>]+>', '', raw_name).strip(" _*#\t\r\n")
+            return thread_id, clean_name
+
+        # Look for HTML link: <a href="...thread/ID">Challenge Name</a>
+        html_match = re.search(
+            r'<a\b[^>]*href=["\']https?://(?:www\.)?anilist\.co/forum/thread/(\d+)[^"\']*["\'][^>]*>(.*?)</a>',
+            body,
+            re.IGNORECASE,
+        )
+        if html_match:
+            thread_id, raw_name = html_match.group(1), html_match.group(2)
+            clean_name = re.sub(r'<[^>]+>', '', raw_name).strip(" _*#\t\r\n")
+            return thread_id, clean_name
+
+        # Fallback for bare link: https://anilist.co/forum/thread/ID
+        bare_match = re.search(r'https?://(?:www\.)?anilist\.co/forum/thread/(\d+)', body)
+        if bare_match:
+            thread_id = bare_match.group(1)
+            return thread_id, ""
+
+    raise ValueError("No forum thread announcement link was found in the latest activities.")
+
+
+def fetch_masterlist_text(session: requests.Session, activity_id: int) -> str:
+    res = send_graphql_request(session, QUERY_ACTIVITY_BY_ID, {"id": activity_id})
+    act = res.get("data", {}).get("Activity") or {}
+    return act.get("text") or act.get("message") or ""
+
+
+def determine_category_from_masterlist(masterlist_text: str, forum_id: str, challenge_name: str) -> str:
+    """
+    Locates the forum thread link in the masterlist and determines its category
+    based on the preceding heading.
+    """
+    match = re.search(rf'/forum/thread/{forum_id}\b', masterlist_text)
+    if not match:
+        return "Special"
+
+    text_before = masterlist_text[: match.start()]
+    lines = text_before.splitlines()
+
+    raw_heading = ""
+    for line in reversed(lines):
+        trimmed = line.strip()
+        if not trimmed:
+            continue
+        if "/forum/thread/" in trimmed or trimmed.startswith(("http://", "https://")):
+            continue
+        if trimmed.startswith("img") or re.match(r"^[-*_=<>\s]+$", trimmed):
+            continue
+        raw_heading = trimmed
+        break
+
+    clean_heading = re.sub(r'<[^>]+>', '', raw_heading)
+    clean_heading = clean_heading.strip(" #*_~:\t\r\n")
+
+    if re.search(r'Current\s*Time[- ]Limited', clean_heading, re.IGNORECASE):
+        name_lower = challenge_name.lower()
+        if any(re.search(rf'\b{m}\b', name_lower) for m in MONTHS):
+            return "Monthly"
+        if any(re.search(rf'\b{s}\b', name_lower) for s in SEASONS):
+            return "Seasonal"
+        if "staff pick" in name_lower:
+            return "Staff Picks"
+        return "Time-Limited"
+
+    category = re.sub(r'\s+Challenges?$', '', clean_heading, flags=re.IGNORECASE).strip()
+    return category if category else "Special"
+
+
+def extract_challenge_points(body: str) -> int:
+    """Extracts challenge points from text like 'Rewards: 2 Challenge Points & Badge'."""
+    patterns = [
+        r'Rewards?:?\s*(?:<[^>]+>|[*_`~])*\s*(\d+)\s*(?:Challenge\s*Points?|pts?|points?)',
+        r'Rewards?:?.*?\b(\d+)\s*(?:Challenge\s*Points?|pts?|points?)',
+        r'Rewards?:?\s*(?:<[^>]+>|[*_`~])*\s*(\d+)',
+    ]
+    for pat in patterns:
+        m = re.search(pat, body, re.IGNORECASE)
+        if m:
+            return int(m.group(1))
+    return 1
+
+
+def fetch_thread_details(forum_id: str, category: str, session: requests.Session) -> tuple[str, list[str], int]:
+    """Fetches thread body, extracts badge images and challenge points."""
+    res = send_graphql_request(session, QUERY_THREAD, {"id": int(forum_id)})
+    thread = res.get("data", {}).get("Thread")
+    if not thread or not thread.get("body"):
+        print(f"  [!] Thread {forum_id} body not found or empty.", file=sys.stderr)
+        return "", [], 1
+
+    title = thread.get("title", "")
+    body = thread["body"]
+
+    reward_match = re.search(
+        r'(?:__|\*\*|<strong>|<b>)?\s*Rewards?:?\s*(?:__|\*\*|</strong>|</b>)?',
+        body,
+        re.IGNORECASE,
+    )
+    if reward_match:
+        text_before = body[: reward_match.start()]
+        images_before = extract_images_from_text(text_before)
+        badges = images_before[3:] if len(images_before) >= 3 else []
+    else:
+        all_imgs = extract_images_from_text(body)
+        badges = all_imgs[3:] if len(all_imgs) >= 3 else []
+
+    if str(category).strip().lower() == "genre":
+        all_body_images = extract_images_from_text(body)
+        if len(all_body_images) >= 2:
+            badges.append(all_body_images[-2])
+
+    points = extract_challenge_points(body)
+    return title, badges, points
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Process AWC challenge release and insert directly into MongoDB.")
+    parser.add_argument("thread_id", nargs="?", default=None, help="Optional forum thread ID (e.g. from Discord bot).")
+    parser.add_argument("--user", default="AWC", help="AniList user to inspect (default: AWC).")
+    args = parser.parse_args()
+
+    # Connect to MongoDB Atlas
+    client = MongoClient(MONGO_URI)
+    db = get_mongo_db(client)
+    challenges_col = db["challenges"]
+    badges_col = db["badges"]
+    print("[+] Connected to MongoDB Atlas successfully.")
+
+    try:
+        with requests.Session() as session:
+            # Use passed thread ID if available, otherwise find the latest from AniList activities
+            if args.thread_id:
+                forum_id = str(args.thread_id)
+                challenge_name = ""
+                print(f"[+] Using provided Thread ID: {forum_id}")
+            else:
+                forum_id, challenge_name = get_latest_announcement(session, args.user)
+                print(f"[+] Found Forum Thread ID: {forum_id}")
+                if challenge_name:
+                    print(f"[+] Challenge Name: {challenge_name}")
+
+            # Special Rule: Gacha thread 67067 is skipped from challenge list and appended to badges only
+            if forum_id == GACHA_FORUM_ID:
+                print(f"[*] Thread ID is {GACHA_FORUM_ID} (Gacha). Skipping challenge registration, proceeding to badges...")
+                _, badges, _ = fetch_thread_details(forum_id, "Gacha", session)
+                
+                # Append new badge URLs using MongoDB $addToSet to prevent duplicates
+                badges_col.update_one(
+                    {"badgeId": str(GACHA_FORUM_ID), "media": "anime"},
+                    {
+                        "$setOnInsert": {"badgeId": str(GACHA_FORUM_ID), "media": "anime"},
+                        "$addToSet": {"images": {"$each": badges}}
+                    },
+                    upsert=True
+                )
+                print(f"[+] Appended {len(badges)} badge(s) to MongoDB 'badges' under ID '{GACHA_FORUM_ID}'.")
+                return
+
+            # Fetch both masterlists to check whether it is Anime or Manga
+            print("[*] Fetching Anime and Manga masterlists...")
+            anime_masterlist = fetch_masterlist_text(session, ANIME_MASTERLIST_ID)
+            manga_masterlist = fetch_masterlist_text(session, MANGA_MASTERLIST_ID)
+
+            in_anime = f"/forum/thread/{forum_id}" in anime_masterlist
+            in_manga = f"/forum/thread/{forum_id}" in manga_masterlist
+
+            if in_anime:
+                media = "anime"
+                masterlist_text = anime_masterlist
+                print("[+] Challenge identified in: Anime Masterlist")
+            elif in_manga:
+                media = "manga"
+                masterlist_text = manga_masterlist
+                print("[+] Challenge identified in: Manga Masterlist")
+            else:
+                print("[!] Thread link not found in either masterlist. Defaulting to Anime.", file=sys.stderr)
+                media = "anime"
+                masterlist_text = anime_masterlist
+
+            # Determine category
+            category = determine_category_from_masterlist(masterlist_text, forum_id, challenge_name)
+            print(f"[+] Determined Category: {category}")
+
+            # Fetch thread details (badges, points, fallback title)
+            thread_title, badges, points = fetch_thread_details(forum_id, category, session)
+            if not challenge_name:
+                challenge_name = re.sub(r'^(?:AWC|MRC)\s*:\s*', '', thread_title, flags=re.IGNORECASE).strip()
+
+            # Determine challenge type
+            if category.lower() == "monthly":
+                challenge_type = "monthly"
+            elif len(badges) > 1:
+                challenge_type = "multi"
+            else:
+                challenge_type = "single"
+
+            print(f"[+] Challenge Name: {challenge_name}")
+            print(f"[+] Extracted Points: {points}")
+            print(f"[+] Determined Type: {challenge_type}")
+            print(f"[+] Found {len(badges)} badge image(s)")
+
+            # Transform & Insert Challenge (mirrors migrate.js structure)
+            challenge_doc = {
+                "challengeId": str(forum_id),
+                "media": media,
+                "name": challenge_name,
+                "category": category,
+                "points": points,
+                "type": challenge_type,
+            }
+            challenges_col.update_one(
+                {"challengeId": str(forum_id), "media": media},
+                {"$set": challenge_doc},
+                upsert=True
+            )
+            print(f"[+] Upserted challenge '{forum_id}' into MongoDB 'challenges' collection.")
+
+            # Transform & Insert Badges (mirrors migrate.js structure)
+            badge_doc = {
+                "badgeId": str(forum_id),
+                "media": media,
+                "images": badges,
+            }
+            badges_col.update_one(
+                {"badgeId": str(forum_id), "media": media},
+                {"$set": badge_doc},
+                upsert=True
+            )
+            print(f"[+] Upserted badges for '{forum_id}' into MongoDB 'badges' collection.")
+
+        print("\nProcess completed successfully!")
+    finally:
+        client.close()
+
+
+if __name__ == "__main__":
+    main()
