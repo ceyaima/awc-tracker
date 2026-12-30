@@ -9,6 +9,7 @@ import {
 import { extractThreadId, getAniListUrl } from './helpers.js';
 import {
   fetchAniListCompleted,
+  fetchAniListAllAnime,
   searchAniListMedia,
   searchAniListAnime,
   fetchAwcProfile,
@@ -233,6 +234,193 @@ createApp({
         persistState();
       }, 450);
     };
+
+    // Notepad Date-Retrieve (ported from date-retrieve-old.py)
+    const DATE_RETRIEVE_SYMBOLS = ['☑', '☒', '✱'];
+    const DATE_RETRIEVE_WHEN_EMPTY = '2024-01-14';
+    const DATE_RETRIEVE_LINE_RE = /^(Start:\s+)(\S+)(\s+Finish:\s+)(\S+)(.*)$/;
+    const isRetrievingDates = ref(false);
+
+    const isDateRetrieveHeaderLine = (line) => {
+      if (typeof line !== 'string' || line.length <= 2) return false;
+      return line[2] === ')';
+    };
+
+    const hasValidDateRetrieveBlock = (text) => {
+      if (typeof text !== 'string' || !text.trim()) return false;
+      const lines = text.replace(/\r\n/g, '\n').split('\n');
+      for (let i = 0; i < lines.length - 2; i++) {
+        if (isDateRetrieveHeaderLine(lines[i])) {
+          const animeLine = (lines[i + 1] || '').trim();
+          const dateLine = lines[i + 2] || '';
+          if (animeLine.length > 0 && DATE_RETRIEVE_LINE_RE.test(dateLine)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    const canRunDateRetrieve = computed(() => {
+      return hasValidDateRetrieveBlock(activeNote.value?.content || '');
+    });
+
+    const lookupAnimeDates = (animeInput, animeLine, idMap, titleMap) => {
+      // Check full line (handles [Title](https://anilist.co/anime/12345)) and extracted input for AniList ID
+      for (const candidate of [animeInput, animeLine]) {
+        const idMatch = typeof candidate === 'string' && candidate.match(/anilist\.co\/anime\/(\d+)/i);
+        if (idMatch) {
+          const animeId = parseInt(idMatch[1], 10);
+          if (idMap.has(animeId)) {
+            return idMap.get(animeId);
+          }
+        }
+      }
+      const lookupTitle = String(animeInput || '').trim().toLowerCase();
+      if (lookupTitle && titleMap.has(lookupTitle)) {
+        return titleMap.get(lookupTitle);
+      }
+      return { start: null, end: null };
+    };
+
+    const runDateRetrieveOnNotepad = async () => {
+      if (!activeNote.value || !canRunDateRetrieve.value || isRetrievingDates.value) return;
+      const targetUser = (currentUser.value || '').trim();
+      if (!targetUser) {
+        showToast('! Log in with your AniList username first.', 3500);
+        return;
+      }
+
+      isRetrievingDates.value = true;
+      try {
+        const { idMap, titleMap } = await fetchAniListAllAnime(targetUser);
+        if (idMap.size === 0) {
+          showToast(`! Could not retrieve AniList data for "${targetUser}".`, 4000);
+          return;
+        }
+
+        const lines = (activeNote.value.content || '').replace(/\r\n/g, '\n').split('\n');
+        const out = [];
+        let checked = 0;
+        let matched = 0;
+
+        for (let i = 0; i < lines.length; i++) {
+          const headerLine = lines[i];
+          if (isDateRetrieveHeaderLine(headerLine) && i + 2 < lines.length && DATE_RETRIEVE_LINE_RE.test(lines[i + 2])) {
+            checked++;
+            let save = headerLine;
+            const sym = save.length > 4 ? save[4] : '';
+            const blankDate = sym === DATE_RETRIEVE_SYMBOLS[2] ? DATE_RETRIEVE_WHEN_EMPTY : 'YYYY-MM-DD';
+
+            const animeLine = lines[i + 1];
+            let currentAnime = animeLine.trim();
+            if (animeLine.startsWith('[')) {
+              const closeIdx = animeLine.indexOf(']');
+              if (closeIdx > 1) currentAnime = animeLine.slice(1, closeIdx);
+            }
+
+            const found = lookupAnimeDates(currentAnime, animeLine, idMap, titleMap);
+            let startDate = found?.start || null;
+            let endDate = found?.end || null;
+            if (startDate || endDate) matched++;
+
+            if (!startDate) {
+              startDate = endDate ? DATE_RETRIEVE_WHEN_EMPTY : blankDate;
+            }
+            if (!endDate) {
+              endDate = 'YYYY-MM-DD';
+            }
+
+            if (sym === DATE_RETRIEVE_SYMBOLS[1] && endDate !== 'YYYY-MM-DD') {
+              save = save.slice(0, 4) + DATE_RETRIEVE_SYMBOLS[0] + save.slice(5);
+            }
+
+            const oldDateLine = lines[i + 2];
+            const dateMatch = oldDateLine.match(DATE_RETRIEVE_LINE_RE);
+            const trailingText = dateMatch ? dateMatch[5] : '';
+            const newDateLine = `Start: ${startDate} Finish: ${endDate}${trailingText}`;
+
+            out.push(save, animeLine, newDateLine);
+            i += 2;
+            if (i + 1 < lines.length && lines[i + 1] === '') {
+              out.push('');
+              i += 1;
+            }
+          } else {
+            out.push(headerLine);
+          }
+        }
+
+        activeNote.value.content = out.join('\n');
+        saveNotepad();
+        showToast(`✓ Updated ${matched}/${checked} entries from AniList!`);
+      } catch (err) {
+        console.error('Date retrieve error:', err);
+        showToast('! Failed to fetch AniList dates: ' + (err.message || 'error'), 4000);
+      } finally {
+        isRetrievingDates.value = false;
+      }
+    };
+
+    // Floating tooltip for classic season cover titles (avoids clipping inside scrollbox)
+    const seasonCoverTooltip = ref({ visible: false, text: '', x: 0, y: 0 });
+    const showSeasonCoverTooltip = (event, title) => {
+      if (!title) return;
+      const el = event?.currentTarget;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const clampedX = Math.max(130, Math.min(window.innerWidth - 130, rect.left + rect.width / 2));
+      const clampedY = Math.max(32, rect.top - 6);
+      seasonCoverTooltip.value = {
+        visible: true,
+        text: title,
+        x: clampedX,
+        y: clampedY
+      };
+    };
+    const hideSeasonCoverTooltip = () => {
+      if (seasonCoverTooltip.value.visible) {
+        seasonCoverTooltip.value.visible = false;
+      }
+    };
+
+    // Toggleable Dummy Classic Challenge for the current year (UI preference only, never saved to MongoDB)
+    const currentYear = new Date().getFullYear();
+    const DUMMY_CLASSIC_LS_KEY = 'awc_show_current_year_classic';
+    const showCurrentYearClassic = ref((() => {
+      try {
+        const raw = localStorage.getItem(DUMMY_CLASSIC_LS_KEY);
+        return raw === null ? true : raw === 'true';
+      } catch (e) {
+        return true;
+      }
+    })());
+
+    const toggleCurrentYearClassic = () => {
+      showCurrentYearClassic.value = !showCurrentYearClassic.value;
+      try {
+        localStorage.setItem(DUMMY_CLASSIC_LS_KEY, String(showCurrentYearClassic.value));
+      } catch (e) {}
+      if (showCurrentYearClassic.value && currentUser.value && userAnimeList.value.length === 0) {
+        fetchAniListCompletedData();
+      }
+    };
+
+    const dummyClassicCard = computed(() => ({
+      id: `dummy-classic-${currentYear}`,
+      threadId: 'classic-preview',
+      commentLink: 'https://anilist.co',
+      title: `Classic ${currentYear}`,
+      badgeImg: '',
+      status: 'in progress',
+      isReviewing: false,
+      challengeType: 'preview',
+      category: 'Classic',
+      mediaType: 'anime',
+      mode: '',
+      cutOffDate: '',
+      isDummyClassic: true
+    }));
 
     const profile = ref({ place: '#---', rank: 'Rank', points: '0 pts' });
     const displayBadges = ref([]);
@@ -892,7 +1080,14 @@ createApp({
                            showMultiChoiceModal.value || showAuthModal.value || showAwcImportModal.value;
       if (anyModalOpen) return;
 
-      if (e.key === 'c' || e.key === 'C') {
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const searchEl = document.getElementById('searchInput');
+        if (searchEl) {
+          searchEl.focus();
+          searchEl.select();
+        }
+      } else if (e.key === 'c' || e.key === 'C') {
         e.preventDefault();
         openAddModal();
       } else if (e.key === 'x' || e.key === 'X') {
@@ -969,7 +1164,35 @@ createApp({
       return cards;
     });
 
-    const filteredHighPriorityCards = computed(() => filteredTrackCards.value.filter(c => isHighPriorityCard(c, challengesData.value)));
+    const matchesTrackFilters = (card) => {
+      if (searchQuery.value.trim()) {
+        const q = searchQuery.value.toLowerCase().trim();
+        if (!(card.title || '').toLowerCase().includes(q)) return false;
+      }
+      if (selectedMediaTypeFilter.value !== 'all') {
+        if (getCardMediaType(card, challengesData.value) !== selectedMediaTypeFilter.value) return false;
+      }
+      if (['reviewing', 'in progress', 'construction', 'planned', 'planning'].includes(selectedStatusFilter.value)) {
+        const st = (card.status || '').toLowerCase();
+        const target = selectedStatusFilter.value === 'planning' ? 'planned' : selectedStatusFilter.value;
+        if (st !== target && st !== selectedStatusFilter.value) return false;
+      }
+      if (filterHasTodos.value && getCardTodoList(card).length === 0) {
+        return false;
+      }
+      if (selectedCategoryFilter.value !== 'all') {
+        if (getCardCategory(card, challengesData.value).toLowerCase() !== selectedCategoryFilter.value.toLowerCase()) return false;
+      }
+      return true;
+    };
+
+    const filteredHighPriorityCards = computed(() => {
+      const realCards = filteredTrackCards.value.filter(c => isHighPriorityCard(c, challengesData.value));
+      if (showCurrentYearClassic.value && matchesTrackFilters(dummyClassicCard.value)) {
+        return [dummyClassicCard.value, ...realCards];
+      }
+      return realCards;
+    });
     const filteredOtherCards = computed(() => filteredTrackCards.value.filter(c => !isHighPriorityCard(c, challengesData.value)));
     const filteredTimeLimitedCards = filteredHighPriorityCards;
 
@@ -1877,7 +2100,19 @@ createApp({
       clearActiveNote,
       saveNotepad,
       copyNotepadText,
-      clearNotepadText
+      clearNotepadText,
+      // Date Retrieve (Notepad)
+      canRunDateRetrieve,
+      isRetrievingDates,
+      runDateRetrieveOnNotepad,
+      // Floating classic season cover tooltip
+      seasonCoverTooltip,
+      showSeasonCoverTooltip,
+      hideSeasonCoverTooltip,
+      // Toggleable current-year dummy classic card
+      currentYear,
+      showCurrentYearClassic,
+      toggleCurrentYearClassic
     };
   }
 }).mount('#app');

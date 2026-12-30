@@ -327,32 +327,52 @@
   padding: 2px;
 }
 
-.season-cover-tooltip {
-  visibility: hidden;
-  opacity: 0;
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 50%;
-  transform: translateX(-50%);
+.season-cover-floating-tooltip {
+  position: fixed;
+  transform: translate(-50%, -100%);
   background: var(--crust);
   border: 1px solid var(--retro-cyan);
   color: var(--text-main);
-  padding: 3px 6px;
-  font-size: 9px;
+  padding: 4px 8px;
+  font-size: 10px;
   font-weight: 700;
   white-space: nowrap;
-  max-width: 180px;
+  max-width: min(260px, 85vw);
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
-  box-shadow: 2px 2px 0px rgba(0, 0, 0, 0.5);
-  z-index: 400;
-  transition: opacity 0.12s ease;
+  box-shadow: 3px 3px 0px rgba(0, 0, 0, 0.55);
+  z-index: 9999;
 }
 
-.season-anime-cover-link:hover .season-cover-tooltip {
-  visibility: visible;
-  opacity: 1;
+.track-top-controls {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+
+.dummy-classic-toggle {
+  font-size: 10px;
+  padding: 3px 9px;
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
+.dummy-classic-toggle.active {
+  border-color: var(--retro-cyan);
+  color: var(--retro-cyan);
+  background: rgba(137, 180, 250, 0.12);
+}
+
+.dummy-classic-card {
+  border-style: dashed;
+  border-color: var(--retro-cyan);
+}
+
+.dummy-classic-sub {
+  font-size: 10px;
+  color: var(--retro-cyan);
+  letter-spacing: 0.4px;
 }
 
 .season-popover-anime {

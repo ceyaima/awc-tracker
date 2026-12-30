@@ -30,35 +30,6 @@ MANGA_MASTERLIST_ID = 29647185
 GACHA_FORUM_ID = "67067"
 
 # GraphQL Queries
-QUERY_USER_ID = """
-query ($name: String) {
-  User (name: $name) {
-    id
-    name
-  }
-}
-"""
-
-QUERY_USER_ACTIVITIES = """
-query ($userId: Int) {
-  Page (page: 1, perPage: 10) {
-    activities (userId: $userId, sort: ID_DESC) {
-      __typename
-      ... on TextActivity {
-        id
-        text
-        createdAt
-      }
-      ... on MessageActivity {
-        id
-        message
-        createdAt
-      }
-    }
-  }
-}
-"""
-
 QUERY_ACTIVITY_BY_ID = """
 query ($id: Int) {
   Activity (id: $id) {
@@ -148,56 +119,73 @@ def extract_images_from_text(text: str) -> list[str]:
     return images
 
 
-def get_latest_announcement(session: requests.Session, username: str = "AWC") -> tuple[str, str]:
+def parse_input_link(user_input: str) -> tuple[str, int]:
     """
-    Finds the most recent activity from the user and extracts the first forum thread link
+    Detects whether the input is an AniList activity link or a forum thread (challenge) link.
+    Returns ('activity', id) or ('thread', id). Raw numeric IDs default to 'activity'.
+    """
+    cleaned = user_input.strip()
+
+    thread_match = re.search(r'anilist\.co/forum/thread/(\d+)', cleaned, re.IGNORECASE)
+    if thread_match:
+        return "thread", int(thread_match.group(1))
+
+    activity_match = re.search(r'anilist\.co/activity/(\d+)', cleaned, re.IGNORECASE)
+    if activity_match:
+        return "activity", int(activity_match.group(1))
+
+    if cleaned.isdigit():
+        return "activity", int(cleaned)
+
+    raise ValueError(
+        f"Could not extract a valid AniList activity or forum thread ID from: '{cleaned}'"
+    )
+
+
+def get_announcement_from_activity(session: requests.Session, activity_id: int) -> tuple[str, str]:
+    """
+    Fetches a specific AniList activity by ID and extracts the first forum thread link
     and challenge name.
     """
-    print(f"[*] Fetching user ID for '{username}'...")
-    res = send_graphql_request(session, QUERY_USER_ID, {"name": username})
-    user = res.get("data", {}).get("User")
-    if not user:
-        raise ValueError(f"Could not find AniList user '{username}'.")
+    print(f"[*] Fetching activity ID {activity_id}...")
+    res = send_graphql_request(session, QUERY_ACTIVITY_BY_ID, {"id": activity_id})
+    act = res.get("data", {}).get("Activity")
+    if not act:
+        raise ValueError(f"Could not find AniList activity with ID '{activity_id}'.")
 
-    user_id = user["id"]
-    print(f"[*] Fetching activities for user '{username}' (ID: {user_id})...")
-    res = send_graphql_request(session, QUERY_USER_ACTIVITIES, {"userId": user_id})
-    activities = res.get("data", {}).get("Page", {}).get("activities", [])
+    body = act.get("text") or act.get("message") or ""
+    if not body:
+        raise ValueError(f"Activity {activity_id} has no text content.")
 
-    for act in activities:
-        body = act.get("text") or act.get("message") or ""
-        if not body:
-            continue
+    # Look for Markdown link: [Challenge Name](https://anilist.co/forum/thread/ID)
+    md_match = re.search(
+        r'\[([^\]]+)\]\(\s*https?://(?:www\.)?anilist\.co/forum/thread/(\d+)[^\)\s]*\s*\)',
+        body,
+        re.IGNORECASE,
+    )
+    if md_match:
+        raw_name, thread_id = md_match.group(1), md_match.group(2)
+        clean_name = re.sub(r'<[^>]+>', '', raw_name).strip(" _*#\t\r\n")
+        return thread_id, clean_name
 
-        # Look for Markdown link: [Challenge Name](https://anilist.co/forum/thread/ID)
-        md_match = re.search(
-            r'\[([^\]]+)\]\(\s*https?://(?:www\.)?anilist\.co/forum/thread/(\d+)[^\)\s]*\s*\)',
-            body,
-            re.IGNORECASE,
-        )
-        if md_match:
-            raw_name, thread_id = md_match.group(1), md_match.group(2)
-            clean_name = re.sub(r'<[^>]+>', '', raw_name).strip(" _*#\t\r\n")
-            return thread_id, clean_name
+    # Look for HTML link: <a href="...thread/ID">Challenge Name</a>
+    html_match = re.search(
+        r'<a\b[^>]*href=["\']https?://(?:www\.)?anilist\.co/forum/thread/(\d+)[^"\']*["\'][^>]*>(.*?)</a>',
+        body,
+        re.IGNORECASE,
+    )
+    if html_match:
+        thread_id, raw_name = html_match.group(1), html_match.group(2)
+        clean_name = re.sub(r'<[^>]+>', '', raw_name).strip(" _*#\t\r\n")
+        return thread_id, clean_name
 
-        # Look for HTML link: <a href="...thread/ID">Challenge Name</a>
-        html_match = re.search(
-            r'<a\b[^>]*href=["\']https?://(?:www\.)?anilist\.co/forum/thread/(\d+)[^"\']*["\'][^>]*>(.*?)</a>',
-            body,
-            re.IGNORECASE,
-        )
-        if html_match:
-            thread_id, raw_name = html_match.group(1), html_match.group(2)
-            clean_name = re.sub(r'<[^>]+>', '', raw_name).strip(" _*#\t\r\n")
-            return thread_id, clean_name
+    # Fallback for bare link: https://anilist.co/forum/thread/ID
+    bare_match = re.search(r'https?://(?:www\.)?anilist\.co/forum/thread/(\d+)', body)
+    if bare_match:
+        thread_id = bare_match.group(1)
+        return thread_id, ""
 
-        # Fallback for bare link: https://anilist.co/forum/thread/ID
-        bare_match = re.search(r'https?://(?:www\.)?anilist\.co/forum/thread/(\d+)', body)
-        if bare_match:
-            thread_id = bare_match.group(1)
-            return thread_id, ""
-
-    raise ValueError("No forum thread announcement link was found in the latest activities.")
+    raise ValueError(f"No forum thread announcement link was found in activity {activity_id}.")
 
 
 def fetch_masterlist_text(session: requests.Session, activity_id: int) -> str:
@@ -295,10 +283,25 @@ def fetch_thread_details(forum_id: str, category: str, session: requests.Session
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Process AWC challenge release and insert directly into MongoDB.")
-    parser.add_argument("thread_id", nargs="?", default=None, help="Optional forum thread ID (e.g. from Discord bot).")
-    parser.add_argument("--user", default="AWC", help="AniList user to inspect (default: AWC).")
+    parser = argparse.ArgumentParser(
+        description="Process AWC challenge release from an AniList activity or forum thread link and insert into MongoDB."
+    )
+    parser.add_argument(
+        "link",
+        nargs="?",
+        default=None,
+        help="AniList activity link, challenge thread link, or activity ID.",
+    )
     args = parser.parse_args()
+
+    user_input = args.link
+    if not user_input:
+        user_input = input("Enter AniList activity link, challenge thread link, or activity ID: ").strip()
+    if not user_input:
+        print("[!] Error: No link provided.", file=sys.stderr)
+        sys.exit(1)
+
+    link_type, target_id = parse_input_link(user_input)
 
     # Connect to MongoDB Atlas
     client = MongoClient(MONGO_URI)
@@ -309,13 +312,12 @@ def main():
 
     try:
         with requests.Session() as session:
-            # Use passed thread ID if available, otherwise find the latest from AniList activities
-            if args.thread_id:
-                forum_id = str(args.thread_id)
+            if link_type == "thread":
+                forum_id = str(target_id)
                 challenge_name = ""
-                print(f"[+] Using provided Thread ID: {forum_id}")
+                print(f"[+] Using provided Forum Thread ID: {forum_id}")
             else:
-                forum_id, challenge_name = get_latest_announcement(session, args.user)
+                forum_id, challenge_name = get_announcement_from_activity(session, target_id)
                 print(f"[+] Found Forum Thread ID: {forum_id}")
                 if challenge_name:
                     print(f"[+] Challenge Name: {challenge_name}")
@@ -324,7 +326,7 @@ def main():
             if forum_id == GACHA_FORUM_ID:
                 print(f"[*] Thread ID is {GACHA_FORUM_ID} (Gacha). Skipping challenge registration, proceeding to badges...")
                 _, badges, _ = fetch_thread_details(forum_id, "Gacha", session)
-                
+
                 # Append new badge URLs using MongoDB $addToSet to prevent duplicates
                 badges_col.update_one(
                     {"badgeId": str(GACHA_FORUM_ID), "media": "anime"},
@@ -416,3 +418,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

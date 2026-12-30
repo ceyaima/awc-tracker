@@ -62,6 +62,85 @@ export async function fetchAniListCompleted(userName) {
   return Array.from(mediaMap.values());
 }
 
+function formatAniListDate(dateObj) {
+  if (!dateObj || !dateObj.year) return null;
+  const y = String(dateObj.year);
+  const m = String(dateObj.month || 1).padStart(2, '0');
+  const d = String(dateObj.day || 1).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export async function fetchAniListAllAnime(userName) {
+  if (!userName) return { idMap: new Map(), titleMap: new Map() };
+  const query = `
+    query ($userName: String) {
+      MediaListCollection(userName: $userName, type: ANIME) {
+        lists {
+          entries {
+            startedAt { year month day }
+            completedAt { year month day }
+            media {
+              id
+              title {
+                romaji
+                english
+              }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  const response = await fetch('https://graphql.anilist.co', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    },
+    body: JSON.stringify({ query, variables: { userName } })
+  });
+
+  if (!response.ok) {
+    throw new Error(`AniList returned HTTP ${response.status}`);
+  }
+
+  const json = await response.json();
+  const lists = json?.data?.MediaListCollection?.lists || [];
+  const idMap = new Map();
+  const titleMap = new Map();
+
+  lists.forEach(list => {
+    if (!Array.isArray(list.entries)) return;
+    list.entries.forEach(entry => {
+      const media = entry?.media;
+      if (!media?.id) return;
+      const start = formatAniListDate(entry.startedAt);
+      const end = formatAniListDate(entry.completedAt);
+      const info = { start, end };
+
+      const existing = idMap.get(media.id);
+      if (!existing || (!existing.start && start) || (!existing.end && end)) {
+        idMap.set(media.id, {
+          start: start || existing?.start || null,
+          end: end || existing?.end || null
+        });
+      }
+
+      if (media.title?.romaji) {
+        const k = media.title.romaji.trim().toLowerCase();
+        if (!titleMap.has(k) || (!titleMap.get(k).end && end)) titleMap.set(k, info);
+      }
+      if (media.title?.english) {
+        const k = media.title.english.trim().toLowerCase();
+        if (!titleMap.has(k) || (!titleMap.get(k).end && end)) titleMap.set(k, info);
+      }
+    });
+  });
+
+  return { idMap, titleMap };
+}
+
 export async function searchAniListMedia(searchTerm, mediaType = 'ANIME') {
   if (!searchTerm || searchTerm.length < 2) return [];
   const anilistType = String(mediaType || 'ANIME').toUpperCase() === 'MANGA' ? 'MANGA' : 'ANIME';

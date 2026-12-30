@@ -57,10 +57,10 @@ html(lang="en")
         // Left: Search Input & Clear Button (Display Tab)
         .search-area
           .search-wrap
-            input.retro-input(
+            input#searchInput.retro-input(
               v-model="searchQuery" 
               type="text" 
-              placeholder="SEARCH BADGE..." 
+              placeholder="SEARCH BADGE... [/]" 
               style="width: 100%; font-size: 11px;"
             )
             span.clear-search(v-if="searchQuery" @click="searchQuery = ''") ✕
@@ -167,8 +167,8 @@ html(lang="en")
               button.retro-btn.btn-sm.retro-btn-apply-filters(@click="applyFilters")
                 | ✓ APPLY FILTERS
 
-          // AWC PROFILE IMPORT LINK ICON BUTTON
-          button.retro-btn.btn-icon(@click="openAwcImportModal" title="Import from AWC Profile")
+          // AWC PROFILE IMPORT LINK ICON BUTTON (Display View Only)
+          button.retro-btn.btn-icon(v-if="activeTab === 'display'" @click="openAwcImportModal" title="Import from AWC Profile")
             svg(width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square")
               path(d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71")
               path(d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71")
@@ -203,6 +203,14 @@ html(lang="en")
 
         // TRACK TAB
         section(v-if="activeTab === 'track'")
+          .track-top-controls
+            button.retro-btn.btn-sm.dummy-classic-toggle(
+              type="button"
+              :class="{ active: showCurrentYearClassic }"
+              @click="toggleCurrentYearClassic"
+              :title="'Toggle auto-updating Classic ' + currentYear + ' preview card in High Priority Archives'"
+            ) {{ showCurrentYearClassic ? ('★ CLASSIC ' + currentYear + ': ON') : ('+ CLASSIC ' + currentYear + ': OFF') }}
+
           // SECTION 1: HIGH PRIORITY ARCHIVES
           .challenge-section(v-if="filteredHighPriorityCards.length > 0")
             .section-header
@@ -212,8 +220,8 @@ html(lang="en")
               .retro-box.track-card(
                 v-for="card in filteredHighPriorityCards" 
                 :key="card.id" 
-                @contextmenu.prevent="openContextMenu($event, card, 'track')" 
-                :class="{ 'card-reviewing': card.isReviewing, 'card-todo-completed': card.isReviewing && card.isCompletedTodo }"
+                @contextmenu.prevent="card.isDummyClassic ? null : openContextMenu($event, card, 'track')" 
+                :class="{ 'card-reviewing': card.isReviewing, 'card-todo-completed': card.isReviewing && card.isCompletedTodo, 'dummy-classic-card': card.isDummyClassic }"
               )
                 .card-header-tags
                   .stat-pill-container(v-if="shouldShowCountPill(card)")
@@ -223,7 +231,7 @@ html(lang="en")
                         .season-stat-item
                           span.season-code W:
                           span.season-count {{ getAniListStat(card).winter }}
-                          .season-popover(v-if="getAniListStat(card).winterAnimes && getAniListStat(card).winterAnimes.length > 0")
+                          .season-popover(v-if="getAniListStat(card).winterAnimes && getAniListStat(card).winterAnimes.length > 0" @scroll="hideSeasonCoverTooltip")
                             .season-popover-title WINTER ({{ getAniListStat(card).winter }}):
                             .season-covers-grid
                               a.season-anime-cover-link(
@@ -232,11 +240,11 @@ html(lang="en")
                                 :href="'https://anilist.co/anime/' + anime.id" 
                                 target="_blank" 
                                 rel="noopener noreferrer"
-                                :title="anime.title"
+                                @mouseenter="showSeasonCoverTooltip($event, anime.title)"
+                                @mouseleave="hideSeasonCoverTooltip"
                               )
                                 img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
                                 .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
-                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title WINTER: 0 ANIMES
 
@@ -245,7 +253,7 @@ html(lang="en")
                         .season-stat-item
                           span.season-code Sp:
                           span.season-count {{ getAniListStat(card).spring }}
-                          .season-popover(v-if="getAniListStat(card).springAnimes && getAniListStat(card).springAnimes.length > 0")
+                          .season-popover(v-if="getAniListStat(card).springAnimes && getAniListStat(card).springAnimes.length > 0" @scroll="hideSeasonCoverTooltip")
                             .season-popover-title SPRING ({{ getAniListStat(card).spring }}):
                             .season-covers-grid
                               a.season-anime-cover-link(
@@ -254,11 +262,11 @@ html(lang="en")
                                 :href="'https://anilist.co/anime/' + anime.id" 
                                 target="_blank" 
                                 rel="noopener noreferrer"
-                                :title="anime.title"
+                                @mouseenter="showSeasonCoverTooltip($event, anime.title)"
+                                @mouseleave="hideSeasonCoverTooltip"
                               )
                                 img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
                                 .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
-                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title SPRING: 0 ANIMES
 
@@ -267,7 +275,7 @@ html(lang="en")
                         .season-stat-item
                           span.season-code Su:
                           span.season-count {{ getAniListStat(card).summer }}
-                          .season-popover(v-if="getAniListStat(card).summerAnimes && getAniListStat(card).summerAnimes.length > 0")
+                          .season-popover(v-if="getAniListStat(card).summerAnimes && getAniListStat(card).summerAnimes.length > 0" @scroll="hideSeasonCoverTooltip")
                             .season-popover-title SUMMER ({{ getAniListStat(card).summer }}):
                             .season-covers-grid
                               a.season-anime-cover-link(
@@ -276,11 +284,11 @@ html(lang="en")
                                 :href="'https://anilist.co/anime/' + anime.id" 
                                 target="_blank" 
                                 rel="noopener noreferrer"
-                                :title="anime.title"
+                                @mouseenter="showSeasonCoverTooltip($event, anime.title)"
+                                @mouseleave="hideSeasonCoverTooltip"
                               )
                                 img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
                                 .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
-                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title SUMMER: 0 ANIMES
 
@@ -289,7 +297,7 @@ html(lang="en")
                         .season-stat-item
                           span.season-code F:
                           span.season-count {{ getAniListStat(card).fall }}
-                          .season-popover(v-if="getAniListStat(card).fallAnimes && getAniListStat(card).fallAnimes.length > 0")
+                          .season-popover(v-if="getAniListStat(card).fallAnimes && getAniListStat(card).fallAnimes.length > 0" @scroll="hideSeasonCoverTooltip")
                             .season-popover-title FALL ({{ getAniListStat(card).fall }}):
                             .season-covers-grid
                               a.season-anime-cover-link(
@@ -298,11 +306,11 @@ html(lang="en")
                                 :href="'https://anilist.co/anime/' + anime.id" 
                                 target="_blank" 
                                 rel="noopener noreferrer"
-                                :title="anime.title"
+                                @mouseenter="showSeasonCoverTooltip($event, anime.title)"
+                                @mouseleave="hideSeasonCoverTooltip"
                               )
                                 img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
                                 .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
-                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title FALL: 0 ANIMES
 
@@ -323,11 +331,13 @@ html(lang="en")
                   .track-card-head
                     .track-thumb
                       img(v-if="card.badgeImg" :src="card.badgeImg" :alt="card.title")
-                      span.thumb-na(v-else) N/A
+                      span.thumb-na(v-else) {{ card.isDummyClassic ? currentYear : 'N/A' }}
                     div(style="overflow: hidden; flex: 1;")
                       span.track-card-title {{ card.title }}
                       .track-card-subhead
+                        span.dummy-classic-sub(v-if="card.isDummyClassic") YEARLY PREVIEW • W/Sp/Su/F
                         a.track-card-link(
+                          v-else
                           :href="card.commentLink" 
                           target="_blank" 
                           @contextmenu.stop.prevent="openLinkContextMenu($event, card.commentLink)"
@@ -335,7 +345,7 @@ html(lang="en")
                         .mode-badge(v-if="isGenreCard(card)")
                           | MODE: {{ (card.mode || 'easy').toUpperCase() }}
 
-                  .radio-group
+                  .radio-group(v-if="!card.isDummyClassic")
                     label.radio-label(
                       v-for="st in ['planned', 'construction', 'in progress', 'reviewing']" 
                       :key="st" 
@@ -347,13 +357,17 @@ html(lang="en")
                 .track-card-footer
                   div
                     span(style="color: var(--retro-green); margin-right: 6px;") [{{ getCardCategory(card).toUpperCase() }}]
-                    span(v-if="card.challengeType" style="color: var(--retro-cyan);") [{{ card.challengeType.toUpperCase() }}]
+                    span(v-if="card.isDummyClassic" style="color: var(--retro-cyan);") [PREVIEW]
+                    span(v-else-if="card.challengeType" style="color: var(--retro-cyan);") [{{ card.challengeType.toUpperCase() }}]
 
-                  .card-footer-actions
+                  .card-footer-actions(v-if="!card.isDummyClassic")
                     button.retro-btn.btn-sm.action-btn-todo(@click="openAddAnimeModal(card)")
                       | + TO-DO
                     button.retro-btn.btn-sm.action-btn-edit(v-if="isCardEditable(card)" @click="openEditModal(card)")
                       | EDIT
+                  .card-footer-actions(v-else)
+                    button.retro-btn.btn-sm.action-btn-edit(@click="toggleCurrentYearClassic")
+                      | HIDE
 
           // SECTION DIVIDER
           .section-divider(v-if="filteredHighPriorityCards.length > 0 && filteredOtherCards.length > 0")
@@ -381,7 +395,7 @@ html(lang="en")
                         .season-stat-item
                           span.season-code W:
                           span.season-count {{ getAniListStat(card).winter }}
-                          .season-popover(v-if="getAniListStat(card).winterAnimes && getAniListStat(card).winterAnimes.length > 0")
+                          .season-popover(v-if="getAniListStat(card).winterAnimes && getAniListStat(card).winterAnimes.length > 0" @scroll="hideSeasonCoverTooltip")
                             .season-popover-title WINTER ({{ getAniListStat(card).winter }}):
                             .season-covers-grid
                               a.season-anime-cover-link(
@@ -390,11 +404,11 @@ html(lang="en")
                                 :href="'https://anilist.co/anime/' + anime.id" 
                                 target="_blank" 
                                 rel="noopener noreferrer"
-                                :title="anime.title"
+                                @mouseenter="showSeasonCoverTooltip($event, anime.title)"
+                                @mouseleave="hideSeasonCoverTooltip"
                               )
                                 img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
                                 .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
-                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title WINTER: 0 ANIMES
 
@@ -403,7 +417,7 @@ html(lang="en")
                         .season-stat-item
                           span.season-code Sp:
                           span.season-count {{ getAniListStat(card).spring }}
-                          .season-popover(v-if="getAniListStat(card).springAnimes && getAniListStat(card).springAnimes.length > 0")
+                          .season-popover(v-if="getAniListStat(card).springAnimes && getAniListStat(card).springAnimes.length > 0" @scroll="hideSeasonCoverTooltip")
                             .season-popover-title SPRING ({{ getAniListStat(card).spring }}):
                             .season-covers-grid
                               a.season-anime-cover-link(
@@ -412,11 +426,11 @@ html(lang="en")
                                 :href="'https://anilist.co/anime/' + anime.id" 
                                 target="_blank" 
                                 rel="noopener noreferrer"
-                                :title="anime.title"
+                                @mouseenter="showSeasonCoverTooltip($event, anime.title)"
+                                @mouseleave="hideSeasonCoverTooltip"
                               )
                                 img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
                                 .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
-                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title SPRING: 0 ANIMES
 
@@ -425,7 +439,7 @@ html(lang="en")
                         .season-stat-item
                           span.season-code Su:
                           span.season-count {{ getAniListStat(card).summer }}
-                          .season-popover(v-if="getAniListStat(card).summerAnimes && getAniListStat(card).summerAnimes.length > 0")
+                          .season-popover(v-if="getAniListStat(card).summerAnimes && getAniListStat(card).summerAnimes.length > 0" @scroll="hideSeasonCoverTooltip")
                             .season-popover-title SUMMER ({{ getAniListStat(card).summer }}):
                             .season-covers-grid
                               a.season-anime-cover-link(
@@ -434,11 +448,11 @@ html(lang="en")
                                 :href="'https://anilist.co/anime/' + anime.id" 
                                 target="_blank" 
                                 rel="noopener noreferrer"
-                                :title="anime.title"
+                                @mouseenter="showSeasonCoverTooltip($event, anime.title)"
+                                @mouseleave="hideSeasonCoverTooltip"
                               )
                                 img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
                                 .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
-                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title SUMMER: 0 ANIMES
 
@@ -447,7 +461,7 @@ html(lang="en")
                         .season-stat-item
                           span.season-code F:
                           span.season-count {{ getAniListStat(card).fall }}
-                          .season-popover(v-if="getAniListStat(card).fallAnimes && getAniListStat(card).fallAnimes.length > 0")
+                          .season-popover(v-if="getAniListStat(card).fallAnimes && getAniListStat(card).fallAnimes.length > 0" @scroll="hideSeasonCoverTooltip")
                             .season-popover-title FALL ({{ getAniListStat(card).fall }}):
                             .season-covers-grid
                               a.season-anime-cover-link(
@@ -456,11 +470,11 @@ html(lang="en")
                                 :href="'https://anilist.co/anime/' + anime.id" 
                                 target="_blank" 
                                 rel="noopener noreferrer"
-                                :title="anime.title"
+                                @mouseenter="showSeasonCoverTooltip($event, anime.title)"
+                                @mouseleave="hideSeasonCoverTooltip"
                               )
                                 img.season-anime-cover(v-if="anime.coverImage" :src="anime.coverImage" :alt="anime.title" loading="lazy")
                                 .season-anime-cover-placeholder(v-else) {{ anime.title ? anime.title.slice(0, 3) : 'ANI' }}
-                                .season-cover-tooltip {{ anime.title }}
                           .season-popover(v-else)
                             .season-popover-title FALL: 0 ANIMES
 
@@ -542,6 +556,13 @@ html(lang="en")
                 h3.notepad-title > NOTEPAD
               .notepad-actions
                 span.notepad-count {{ notepadWordCount }} words
+                button.retro-btn.btn-sm(
+                  v-if="canRunDateRetrieve"
+                  @click="runDateRetrieveOnNotepad"
+                  :disabled="isRetrievingDates"
+                  style="border-color: var(--retro-cyan); color: var(--retro-cyan); font-weight: bold;"
+                  title="Fill Start/Finish dates and completion symbols from your AniList anime list"
+                ) {{ isRetrievingDates ? 'FETCHING...' : 'RETRIEVE DATES' }}
                 button.retro-btn.btn-sm(@click="copyActiveNote" title="Copy current note to clipboard") COPY
                 button.retro-btn.btn-sm.retro-btn-danger(@click="clearActiveNote" title="Clear current note") CLEAR
                 button.retro-btn.btn-sm(@click="showNotepadDrawer = false") ✕
@@ -1037,6 +1058,12 @@ html(lang="en")
               style="border-color: var(--retro-mauve); color: var(--retro-mauve); font-weight: bold; width: 100%; padding: 8px;"
             )
               | [ OK, UNDERSTOOD ]
+
+      // FLOATING SEASON COVER TITLE TOOLTIP (Outside scroll container to prevent clipping)
+      .season-cover-floating-tooltip(
+        v-if="seasonCoverTooltip.visible"
+        :style="{ top: seasonCoverTooltip.y + 'px', left: seasonCoverTooltip.x + 'px' }"
+      ) {{ seasonCoverTooltip.text }}
 
       // TOAST NOTIFICATIONS (Inside #app)
       .retro-toast-container(v-if="toastMessage")
