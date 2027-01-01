@@ -429,6 +429,7 @@ createApp({
     const todoList = ref([]);
     const showTodoListSidebar = ref(false);
     const todoViewMode = ref('challenge');
+    const todoSortBy = ref('order'); // 'order', 'title', 'challenges'
     const todoMediaFilter = ref('all'); // 'all', 'anime', 'manga'
 
     const toggleTodoMediaFilter = () => {
@@ -508,7 +509,6 @@ createApp({
     const editingCard = ref(null);
     const editCardForm = ref({ title: '', commentLink: '', mode: 'easy', cutOffDate: '' });
 
-    const showClearDisplayModal = ref(false);
     const showDeleteModal = ref(false);
     const itemToDelete = ref(null);
     const deleteItemType = ref(null);
@@ -1076,7 +1076,7 @@ createApp({
       if (isInput) return;
 
       const anyModalOpen = showAddModal.value || showAddAnimeModal.value || showEditModal.value || 
-                           showEditBadgeModal.value || showDeleteModal.value || showClearDisplayModal.value || 
+                           showEditBadgeModal.value || showDeleteModal.value || 
                            showMultiChoiceModal.value || showAuthModal.value || showAwcImportModal.value;
       if (anyModalOpen) return;
 
@@ -1089,7 +1089,11 @@ createApp({
         }
       } else if (e.key === 'c' || e.key === 'C') {
         e.preventDefault();
-        openAddModal();
+        if (showTodoListSidebar.value) {
+          openAddAnimeModal(null);
+        } else {
+          openAddModal();
+        }
       } else if (e.key === 'x' || e.key === 'X') {
         e.preventDefault();
         showTodoListSidebar.value = !showTodoListSidebar.value;
@@ -1216,6 +1220,21 @@ createApp({
       });
     });
 
+    const todoTitleChallengeCounts = computed(() => {
+      const counts = {};
+      todoList.value.forEach(item => {
+        const key = (item.animeTitle || '').toLowerCase().trim();
+        if (!key) return;
+        if (!counts[key]) counts[key] = new Set();
+        counts[key].add(item.cardId || String(item.threadId || 'general'));
+      });
+      const result = {};
+      Object.keys(counts).forEach(k => {
+        result[k] = counts[k].size;
+      });
+      return result;
+    });
+
     const groupedTodoList = computed(() => {
       const map = {};
       filteredTodoListItems.value.forEach(item => {
@@ -1236,7 +1255,26 @@ createApp({
         }
         map[groupKey].animes.push(item);
       });
-      return Object.values(map);
+      const groups = Object.values(map);
+      if (todoSortBy.value === 'title') {
+        groups.forEach(g => {
+          g.animes.sort((a, b) => (a.animeTitle || '').localeCompare(b.animeTitle || ''));
+        });
+        groups.sort((a, b) => (a.challengeName || '').localeCompare(b.challengeName || ''));
+      } else if (todoSortBy.value === 'challenges') {
+        const counts = todoTitleChallengeCounts.value;
+        groups.forEach(g => {
+          g.animes.sort((a, b) => {
+            const diff = (counts[(b.animeTitle || '').toLowerCase().trim()] || 0) - (counts[(a.animeTitle || '').toLowerCase().trim()] || 0);
+            return diff !== 0 ? diff : (a.animeTitle || '').localeCompare(b.animeTitle || '');
+          });
+        });
+        groups.sort((a, b) => {
+          const diff = b.animes.length - a.animes.length;
+          return diff !== 0 ? diff : (a.challengeName || '').localeCompare(b.challengeName || '');
+        });
+      }
+      return groups;
     });
 
     const groupedByAnimeTodoList = computed(() => {
@@ -1264,7 +1302,16 @@ createApp({
           commentLink: matchedCard?.commentLink
         });
       });
-      return Object.values(map);
+      const items = Object.values(map);
+      if (todoSortBy.value === 'title') {
+        items.sort((a, b) => (a.animeTitle || '').localeCompare(b.animeTitle || ''));
+      } else if (todoSortBy.value === 'challenges') {
+        items.sort((a, b) => {
+          const diff = b.challenges.length - a.challenges.length;
+          return diff !== 0 ? diff : (a.animeTitle || '').localeCompare(b.animeTitle || '');
+        });
+      }
+      return items;
     });
 
     const removeAnimeEverywhere = (animeTitle) => {
@@ -1590,10 +1637,10 @@ createApp({
       const media = itemOrCtx.mediaType || getCardMediaType(itemOrCtx, challengesData.value);
       const bList = getBadgesById(tid, media);
       const modes = [
-        { label: 'EASY MODE', img: bList[0] || '' },
-        { label: 'NORMAL MODE', img: bList[1] || bList[0] || '' },
-        { label: 'HARD MODE', img: bList[2] || bList[0] || '' },
-        { label: 'MASTERY', img: bList[3] || bList[0] || '' }
+        { label: 'Easy Mode', img: bList[0] || '' },
+        { label: 'Normal Mode', img: bList[1] || bList[0] || '' },
+        { label: 'Hard Mode', img: bList[2] || bList[0] || '' },
+        { label: 'Mastery', img: bList[3] || bList[0] || '' }
       ];
       return modes.filter(m => !!m.img);
     };
@@ -1604,8 +1651,8 @@ createApp({
       const media = itemOrCtx.mediaType || getCardMediaType(itemOrCtx, challengesData.value);
       const bList = getBadgesById(tid, media);
       const modes = [
-        { label: 'EASY MODE', img: bList[0] || '' },
-        { label: 'HARD MODE', img: bList[1] || bList[0] || '' }
+        { label: 'Easy Mode', img: bList[0] || '' },
+        { label: 'Hard Mode', img: bList[1] || bList[0] || '' }
       ];
       return modes.filter(m => !!m.img);
     };
@@ -1661,10 +1708,10 @@ createApp({
 
       let titleSuffix = '';
       if (isGenre) {
-        const genreModes = [': EASY MODE', ': NORMAL MODE', ': HARD MODE', ': MASTERY'];
+        const genreModes = [': Easy Mode', ': Normal Mode', ': Hard Mode', ': Mastery'];
         titleSuffix = genreModes[idx] || '';
       } else if (isMonthly) {
-        titleSuffix = idx === 1 ? ': HARD MODE' : ': EASY MODE';
+        titleSuffix = idx === 1 ? ': Hard Mode' : ': Easy Mode';
       }
 
       const upperName = challengeName.toUpperCase();
@@ -1720,7 +1767,8 @@ createApp({
         const badgeIndex = modeIndexMap[mode] ?? 0;
         const selectedImg = badgeList[badgeIndex] || badgeList[0] || card.badgeImg || '';
 
-        const modeTitle = `${card.title}: ${mode.toUpperCase()}`;
+        const modeCap = mode.charAt(0).toUpperCase() + mode.slice(1).toLowerCase();
+        const modeTitle = `${card.title}: ${modeCap}`;
 
         displayBadges.value.unshift({
           id: 'display-' + Date.now(),
@@ -1757,7 +1805,7 @@ createApp({
         const isHard = mLower === 'hard' || titleLower.includes('hard');
         const badgeIndex = isHard ? 1 : 0;
         const selectedImg = badgeList[badgeIndex] || badgeList[0] || card.badgeImg || '';
-        const modeLabel = isHard ? 'HARD MODE' : 'EASY MODE';
+        const modeLabel = isHard ? 'Hard Mode' : 'Easy Mode';
 
         displayBadges.value.unshift({
           id: 'display-' + Date.now(),
@@ -1915,12 +1963,6 @@ createApp({
       editingBadgeItem.value = null;
     };
 
-    const confirmClearDisplay = () => {
-      displayBadges.value = [];
-      persistState();
-      showClearDisplayModal.value = false;
-    };
-
     const toggleReviewCard = (card) => {
       if (!card) return;
       card.isReviewing = !card.isReviewing;
@@ -2009,6 +2051,7 @@ createApp({
       filteredOtherCards,
       showTodoListSidebar,
       todoViewMode,
+      todoSortBy,
       todoMediaFilter,
       toggleTodoMediaFilter,
       currentTargetMediaType,
@@ -2048,8 +2091,6 @@ createApp({
       editCardForm,
       openEditModal,
       saveCardEdit,
-      showClearDisplayModal,
-      confirmClearDisplay,
       showDeleteModal,
       itemToDelete,
       deleteItemType,

@@ -20,12 +20,13 @@ const TrackedCard = require('../models/TrackedCard');
 const DisplayBadge = require('../models/DisplayBadge');
 const TodoItem = require('../models/TodoItem');
 const Session = require('../models/Session');
+const AppConfig = require('../models/AppConfig');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const SESSION_COOKIE_NAME = 'awc.sid';
-const SESSION_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 365; // 365 days
+const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 
 mongoose.set('bufferCommands', false);
 
@@ -236,39 +237,87 @@ app.use((req, res, next) => {
   next();
 });
 
-const sessionMiddleware = session({
-  name: SESSION_COOKIE_NAME,
-  secret: SESSION_SECRET,
-  resave: false,
-  saveUninitialized: false,
-  store: new MongoSessionStore(),
-  cookie: {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: false,
-    maxAge: SESSION_MAX_AGE_MS
-  }
-});
+const sessionStore = new MongoSessionStore();
+let cachedSessionSecret = process.env.SESSION_SECRET || null;
+let cachedSessionMiddleware = null;
+let sessionInitPromise = null;
 
-app.use((req, res, next) => {
-  // Adjust cookie attributes dynamically per HTTP/HTTPS request for iframe compatibility
-  sessionMiddleware(req, res, (err) => {
-    if (err) {
-      console.warn('Session middleware error:', err.message);
-      return next();
+function applySessionCookieFlags(req) {
+  if (!req.session || !req.session.cookie) return;
+  if (isHttpsRequest(req)) {
+    req.session.cookie.secure = true;
+    req.session.cookie.sameSite = 'none';
+  } else {
+    req.session.cookie.secure = false;
+    req.session.cookie.sameSite = 'lax';
+  }
+  req.session.cookie.httpOnly = true;
+  req.session.cookie.maxAge = SESSION_MAX_AGE_MS;
+}
+
+function buildSessionMiddleware(secret) {
+  return session({
+    name: SESSION_COOKIE_NAME,
+    secret,
+    resave: false,
+    rolling: true,
+    saveUninitialized: false,
+    store: sessionStore,
+    cookie: {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: false,
+      maxAge: SESSION_MAX_AGE_MS
     }
-    if (req.session && req.session.cookie) {
-      if (isHttpsRequest(req)) {
-        req.session.cookie.secure = true;
-        req.session.cookie.sameSite = 'none';
-      } else {
-        req.session.cookie.secure = false;
-        req.session.cookie.sameSite = 'lax';
-      }
-      req.session.cookie.httpOnly = true;
-    }
-    next();
   });
+}
+
+async function resolveSessionMiddleware() {
+  if (cachedSessionMiddleware && cachedSessionSecret) {
+    return cachedSessionMiddleware;
+  }
+  if (process.env.SESSION_SECRET) {
+    cachedSessionSecret = process.env.SESSION_SECRET;
+    cachedSessionMiddleware = buildSessionMiddleware(cachedSessionSecret);
+    return cachedSessionMiddleware;
+  }
+  if (!sessionInitPromise) {
+    sessionInitPromise = (async () => {
+      try {
+        await connectToDatabase();
+        const generated = crypto.randomBytes(32).toString('hex');
+        const doc = await AppConfig.findOneAndUpdate(
+          { key: 'session_secret' },
+          { $setOnInsert: { key: 'session_secret', value: generated } },
+          { upsert: true, returnDocument: 'after' }
+        ).lean();
+        cachedSessionSecret = (doc && doc.value) ? doc.value : generated;
+        cachedSessionMiddleware = buildSessionMiddleware(cachedSessionSecret);
+        return cachedSessionMiddleware;
+      } catch (err) {
+        sessionInitPromise = null;
+        return buildSessionMiddleware(EPHEMERAL_FALLBACK_SECRET);
+      }
+    })();
+  }
+  return sessionInitPromise;
+}
+
+app.use(async (req, res, next) => {
+  try {
+    const mw = await resolveSessionMiddleware();
+    mw(req, res, (err) => {
+      if (err) {
+        console.warn('Session middleware error:', err.message);
+        return next();
+      }
+      applySessionCookieFlags(req);
+      next();
+    });
+  } catch (err) {
+    console.warn('Session initialization error:', err.message);
+    next();
+  }
 });
 
 // -------------------------------------------------------------
@@ -493,6 +542,7 @@ app.post('/api/auth/register', verifySameOrigin, ensureDbConnected, async (req, 
     });
 
     await regenerateSession(req);
+    applySessionCookieFlags(req);
     await loginUser(req, user);
     const data = await loadUserBundle(user._id);
 
@@ -521,6 +571,7 @@ app.post('/api/auth/login', verifySameOrigin, ensureDbConnected, (req, res, next
     }
     try {
       await regenerateSession(req);
+      applySessionCookieFlags(req);
       await loginUser(req, user);
       const data = await loadUserBundle(user._id);
       return res.json({

@@ -67,7 +67,7 @@ IMAGE_REGEX = re.compile(
 
 MONTHS = [
     "january", "february", "march", "april", "may", "june",
-    "july", "august", "september", "october", "november", "december"
+    "july", "august", "september", "october", "november", "december",
 ]
 
 SEASONS = ["winter", "spring", "summer", "fall", "autumn"]
@@ -84,7 +84,9 @@ def get_mongo_db(client: MongoClient):
         return client["awc"]
 
 
-def send_graphql_request(session: requests.Session, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+def send_graphql_request(
+    session: requests.Session, query: str, variables: dict[str, Any]
+) -> dict[str, Any]:
     """Sends a GraphQL request with automatic retry handling for rate limits (HTTP 429)."""
     while True:
         try:
@@ -142,7 +144,9 @@ def parse_input_link(user_input: str) -> tuple[str, int]:
     )
 
 
-def get_announcement_from_activity(session: requests.Session, activity_id: int) -> tuple[str, str]:
+def get_announcement_from_activity(
+    session: requests.Session, activity_id: int
+) -> tuple[str, str]:
     """
     Fetches a specific AniList activity by ID and extracts the first forum thread link
     and challenge name.
@@ -185,7 +189,9 @@ def get_announcement_from_activity(session: requests.Session, activity_id: int) 
         thread_id = bare_match.group(1)
         return thread_id, ""
 
-    raise ValueError(f"No forum thread announcement link was found in activity {activity_id}.")
+    raise ValueError(
+        f"No forum thread announcement link was found in activity {activity_id}."
+    )
 
 
 def fetch_masterlist_text(session: requests.Session, activity_id: int) -> str:
@@ -194,14 +200,28 @@ def fetch_masterlist_text(session: requests.Session, activity_id: int) -> str:
     return act.get("text") or act.get("message") or ""
 
 
-def determine_category_from_masterlist(masterlist_text: str, forum_id: str, challenge_name: str) -> str:
+def infer_time_limited_category(challenge_name: str) -> str | None:
+    """Infers time-limited subcategory ('monthly', 'seasonal', 'staff picks') from the challenge name."""
+    name_lower = challenge_name.lower()
+    if any(re.search(rf'\b{m}\b', name_lower) for m in MONTHS):
+        return "monthly"
+    if any(re.search(rf'\b{s}\b', name_lower) for s in SEASONS):
+        return "seasonal"
+    if "staff pick" in name_lower:
+        return "staff picks"
+    return None
+
+
+def determine_category_from_masterlist(
+    masterlist_text: str, forum_id: str, challenge_name: str
+) -> str:
     """
-    Locates the forum thread link in the masterlist and determines its category
-    based on the preceding heading.
+    Locates the forum thread link in the masterlist and determines its lowercase category
+    based on the preceding section heading.
     """
     match = re.search(rf'/forum/thread/{forum_id}\b', masterlist_text)
     if not match:
-        return "Special"
+        return infer_time_limited_category(challenge_name) or "special"
 
     text_before = masterlist_text[: match.start()]
     lines = text_before.splitlines()
@@ -215,47 +235,57 @@ def determine_category_from_masterlist(masterlist_text: str, forum_id: str, chal
             continue
         if trimmed.startswith("img") or re.match(r"^[-*_=<>\s]+$", trimmed):
             continue
-        raw_heading = trimmed
-        break
 
-    clean_heading = re.sub(r'<[^>]+>', '', raw_heading)
-    clean_heading = clean_heading.strip(" #*_~:\t\r\n")
+        clean_line = re.sub(r'<[^>]+>', '', trimmed).strip(" #*_~:\t\r\n")
 
+        # Prioritize matching the known Time-Limited section heading directly
+        if re.search(r'Current\s*Time[- ]Limited', clean_line, re.IGNORECASE):
+            raw_heading = clean_line
+            break
+
+        # Only stop at lines that look like actual section headings
+        if (
+            trimmed.startswith("#")
+            or re.match(r'^<h[1-6]\b', trimmed, re.IGNORECASE)
+            or re.search(r'\bChallenges?$', clean_line, re.IGNORECASE)
+        ):
+            raw_heading = clean_line
+            break
+
+    clean_heading = raw_heading or ""
     if re.search(r'Current\s*Time[- ]Limited', clean_heading, re.IGNORECASE):
-        name_lower = challenge_name.lower()
-        if any(re.search(rf'\b{m}\b', name_lower) for m in MONTHS):
-            return "Monthly"
-        if any(re.search(rf'\b{s}\b', name_lower) for s in SEASONS):
-            return "Seasonal"
-        if "staff pick" in name_lower:
-            return "Staff Picks"
-        return "Time-Limited"
+        return infer_time_limited_category(challenge_name) or "time-limited"
 
-    category = re.sub(r'\s+Challenges?$', '', clean_heading, flags=re.IGNORECASE).strip()
-    return category if category else "Special"
+    category = re.sub(
+        r'\s+Challenges?$', '', clean_heading, flags=re.IGNORECASE
+    ).strip()
+    return category.lower() if category else "special"
 
 
-def extract_challenge_points(body: str) -> int:
+def extract_challenge_points(body: str) -> int | None:
     """Extracts challenge points from text like 'Rewards: 2 Challenge Points & Badge'."""
     patterns = [
-        r'Rewards?:?\s*(?:<[^>]+>|[*_`~])*\s*(\d+)\s*(?:Challenge\s*Points?|pts?|points?)',
-        r'Rewards?:?.*?\b(\d+)\s*(?:Challenge\s*Points?|pts?|points?)',
-        r'Rewards?:?\s*(?:<[^>]+>|[*_`~])*\s*(\d+)',
+        r'Rewards?:?\s*(?:<[^>]+>|[*_`~]|\s)*(\d+)\s*(?:Challenge\s*Points?|pts?|points?)',
+        r'Rewards?:?[\s\S]{0,80}?\b(\d+)\s*(?:Challenge\s*Points?|pts?|points?)',
+        r'\b(\d+)\s*Challenge\s*Points?\b',
+        r'Rewards?:?\s*(?:<[^>]+>|[*_`~]|\s)*(\d+)',
     ]
     for pat in patterns:
         m = re.search(pat, body, re.IGNORECASE)
         if m:
             return int(m.group(1))
-    return 1
+    return None
 
 
-def fetch_thread_details(forum_id: str, category: str, session: requests.Session) -> tuple[str, list[str], int]:
+def fetch_thread_details(
+    forum_id: str, category: str, session: requests.Session
+) -> tuple[str, list[str], int | None]:
     """Fetches thread body, extracts badge images and challenge points."""
     res = send_graphql_request(session, QUERY_THREAD, {"id": int(forum_id)})
     thread = res.get("data", {}).get("Thread")
     if not thread or not thread.get("body"):
         print(f"  [!] Thread {forum_id} body not found or empty.", file=sys.stderr)
-        return "", [], 1
+        return "", [], None
 
     title = thread.get("title", "")
     body = thread["body"]
@@ -296,7 +326,9 @@ def main():
 
     user_input = args.link
     if not user_input:
-        user_input = input("Enter AniList activity link, challenge thread link, or activity ID: ").strip()
+        user_input = input(
+            "Enter AniList activity link, challenge thread link, or activity ID: "
+        ).strip()
     if not user_input:
         print("[!] Error: No link provided.", file=sys.stderr)
         sys.exit(1)
@@ -317,26 +349,31 @@ def main():
                 challenge_name = ""
                 print(f"[+] Using provided Forum Thread ID: {forum_id}")
             else:
-                forum_id, challenge_name = get_announcement_from_activity(session, target_id)
+                forum_id, challenge_name = get_announcement_from_activity(
+                    session, target_id
+                )
                 print(f"[+] Found Forum Thread ID: {forum_id}")
                 if challenge_name:
                     print(f"[+] Challenge Name: {challenge_name}")
 
             # Special Rule: Gacha thread 67067 is skipped from challenge list and appended to badges only
             if forum_id == GACHA_FORUM_ID:
-                print(f"[*] Thread ID is {GACHA_FORUM_ID} (Gacha). Skipping challenge registration, proceeding to badges...")
-                _, badges, _ = fetch_thread_details(forum_id, "Gacha", session)
+                print(
+                    f"[*] Thread ID is {GACHA_FORUM_ID} (Gacha). Skipping challenge registration, proceeding to badges..."
+                )
+                _, badges, _ = fetch_thread_details(forum_id, "gacha", session)
 
-                # Append new badge URLs using MongoDB $addToSet to prevent duplicates
                 badges_col.update_one(
                     {"badgeId": str(GACHA_FORUM_ID), "media": "anime"},
                     {
                         "$setOnInsert": {"badgeId": str(GACHA_FORUM_ID), "media": "anime"},
-                        "$addToSet": {"images": {"$each": badges}}
+                        "$addToSet": {"images": {"$each": badges}},
                     },
-                    upsert=True
+                    upsert=True,
                 )
-                print(f"[+] Appended {len(badges)} badge(s) to MongoDB 'badges' under ID '{GACHA_FORUM_ID}'.")
+                print(
+                    f"[+] Appended {len(badges)} badge(s) to MongoDB 'badges' under ID '{GACHA_FORUM_ID}'."
+                )
                 return
 
             # Fetch both masterlists to check whether it is Anime or Manga
@@ -356,27 +393,48 @@ def main():
                 masterlist_text = manga_masterlist
                 print("[+] Challenge identified in: Manga Masterlist")
             else:
-                print("[!] Thread link not found in either masterlist. Defaulting to Anime.", file=sys.stderr)
+                print(
+                    "[!] Thread link not found in either masterlist. Defaulting to Anime.",
+                    file=sys.stderr,
+                )
                 media = "anime"
                 masterlist_text = anime_masterlist
 
-            # Determine category
-            category = determine_category_from_masterlist(masterlist_text, forum_id, challenge_name)
-            print(f"[+] Determined Category: {category}")
+            # Initial category pass
+            category = determine_category_from_masterlist(
+                masterlist_text, forum_id, challenge_name
+            )
 
             # Fetch thread details (badges, points, fallback title)
-            thread_title, badges, points = fetch_thread_details(forum_id, category, session)
+            thread_title, badges, points = fetch_thread_details(
+                forum_id, category, session
+            )
             if not challenge_name:
-                challenge_name = re.sub(r'^(?:AWC|MRC)\s*:\s*', '', thread_title, flags=re.IGNORECASE).strip()
+                challenge_name = re.sub(
+                    r'^(?:AWC|MRC)\s*:\s*', '', thread_title, flags=re.IGNORECASE
+                ).strip()
+
+            # Re-evaluate category if input was a thread link (where challenge_name started empty)
+            if category in ("time-limited", "special"):
+                inferred = infer_time_limited_category(challenge_name)
+                if inferred:
+                    category = inferred
+
+            category = category.lower()
+
+            # Fallback points if regex didn't find an explicit number
+            if points is None:
+                points = 2 if category == "monthly" else 1
 
             # Determine challenge type
-            if category.lower() == "monthly":
+            if category == "monthly":
                 challenge_type = "monthly"
             elif len(badges) > 1:
                 challenge_type = "multi"
             else:
                 challenge_type = "single"
 
+            print(f"[+] Determined Category: {category}")
             print(f"[+] Challenge Name: {challenge_name}")
             print(f"[+] Extracted Points: {points}")
             print(f"[+] Determined Type: {challenge_type}")
@@ -394,9 +452,11 @@ def main():
             challenges_col.update_one(
                 {"challengeId": str(forum_id), "media": media},
                 {"$set": challenge_doc},
-                upsert=True
+                upsert=True,
             )
-            print(f"[+] Upserted challenge '{forum_id}' into MongoDB 'challenges' collection.")
+            print(
+                f"[+] Upserted challenge '{forum_id}' into MongoDB 'challenges' collection."
+            )
 
             # Transform & Insert Badges (mirrors migrate.js structure)
             badge_doc = {
@@ -407,9 +467,11 @@ def main():
             badges_col.update_one(
                 {"badgeId": str(forum_id), "media": media},
                 {"$set": badge_doc},
-                upsert=True
+                upsert=True,
             )
-            print(f"[+] Upserted badges for '{forum_id}' into MongoDB 'badges' collection.")
+            print(
+                f"[+] Upserted badges for '{forum_id}' into MongoDB 'badges' collection."
+            )
 
         print("\nProcess completed successfully!")
     finally:

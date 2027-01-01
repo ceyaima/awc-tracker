@@ -495,9 +495,132 @@
 @media (max-width: 768px) {
   .notepad-drawer {
     width: 100vw;
-    height: 68vh;
-    border-radius: 0;
+    height: 84dvh;
+    max-height: 100dvh;
+    border-radius: 12px 12px 0 0;
     border-left: none;
     border-right: none;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .notepad-header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .notepad-title-wrap {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .notepad-title-wrap .system-tag {
+    margin-bottom: 0;
+    font-size: 9px;
+    letter-spacing: 2px;
+  }
+
+  .notepad-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-end;
+  }
+
+  .notepad-count {
+    margin-right: auto;
+    font-size: 10px;
+  }
+
+  .notepad-actions .retro-btn {
+    padding: 5px 8px;
+    font-size: 10px;
+  }
+
+  .notepad-body {
+    flex-direction: column;
+  }
+
+  .notepad-sidebar {
+    width: 100%;
+    min-width: 0;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-right: none;
+    border-bottom: 2px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .notepad-sidebar-header {
+    padding: 0;
+    border-bottom: none;
+    flex-shrink: 0;
+  }
+
+  .notepad-add-note-btn {
+    width: auto;
+    white-space: nowrap;
+    padding: 6px 8px;
+  }
+
+  .notepad-tabs-list {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .notepad-tab-row {
+    flex-shrink: 0;
+    max-width: 170px;
+    padding: 5px 8px;
+    font-size: 11px;
+    border-left: none;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: var(--panel);
+  }
+
+  .notepad-tab-row.active {
+    border-color: var(--retro-cyan);
+    border-left-color: var(--retro-cyan);
+    background: rgba(137, 180, 250, 0.14);
+  }
+
+  .notepad-tab-actions {
+    gap: 2px;
+    margin-left: 6px;
+  }
+
+  .notepad-content-area {
+    padding: 10px;
+    min-height: 0;
+  }
+
+  .note-meta-bar {
+    margin-bottom: 8px;
+  }
+
+  .note-title-input {
+    font-size: 16px;
+    padding: 6px 10px;
+  }
+
+  .notepad-textarea {
+    font-size: 16px;
+    line-height: 1.5;
+    padding: 10px;
+  }
+
+  .notepad-footer {
+    padding: 6px 12px;
+    font-size: 9px;
   }
 }

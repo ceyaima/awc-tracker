@@ -7,6 +7,9 @@
   margin-bottom: 14px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .section-title {
@@ -53,6 +56,7 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  min-width: 0;
 }
 
 .card-reviewing {
@@ -418,6 +422,11 @@
   gap: 12px;
   align-items: center;
   margin-bottom: 12px;
+  min-width: 0;
+}
+
+.track-card-head > div {
+  min-width: 0;
 }
 
 .track-thumb {
@@ -451,8 +460,11 @@
 .track-card-subhead {
   display: flex;
   align-items: center;
-  gap: 14px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  column-gap: 10px;
   margin-top: 4px;
+  min-width: 0;
 }
 
 .track-card-link {
@@ -509,6 +521,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-top: 6px;
 }
 
@@ -542,4 +556,123 @@
 .action-btn-edit:hover {
   border-color: var(--retro-lavender);
   color: var(--retro-lavender);
+}
+
+@media (max-width: 768px) {
+  .challenge-section {
+    margin-bottom: 22px;
+  }
+
+  .section-header {
+    margin-bottom: 12px;
+    gap: 8px;
+  }
+
+  .section-title {
+    font-size: 11px;
+    letter-spacing: 0.6px;
+  }
+
+  .dummy-classic-toggle {
+    font-size: 9px;
+    padding: 3px 7px;
+    white-space: nowrap;
+  }
+
+  .section-divider {
+    gap: 10px;
+    margin: 24px 0 20px;
+  }
+
+  .divider-label {
+    font-size: 10px;
+    letter-spacing: 2px;
+  }
+
+  .track-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .track-card {
+    padding: 14px 12px 10px;
+  }
+
+  .card-header-tags {
+    top: -10px;
+    right: 8px;
+    gap: 4px;
+    max-width: calc(100% - 16px);
+  }
+
+  .stat-pill,
+  .review-tag,
+  .pinned-tag,
+  .completed-tag {
+    font-size: 9px;
+    padding: 0 5px;
+    height: 19px;
+  }
+
+  .stat-tooltip {
+    max-width: calc(100vw - 36px);
+    overflow-x: auto;
+    right: -4px;
+  }
+
+  .classic-seasons-grid {
+    gap: 4px;
+  }
+
+  .season-popover {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    bottom: auto;
+    transform: translate(-50%, -50%);
+    width: min(320px, calc(100vw - 28px));
+    max-width: calc(100vw - 28px);
+    max-height: 60vh;
+    z-index: 400;
+  }
+
+  .track-card-head {
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .track-thumb {
+    width: 46px;
+    height: 46px;
+  }
+
+  .track-thumb img {
+    max-width: 40px;
+    max-height: 40px;
+  }
+
+  .track-card-title,
+  .track-card-title-link {
+    font-size: 12px;
+  }
+
+  .radio-group {
+    gap: 3px;
+    padding: 3px;
+  }
+
+  .radio-label {
+    font-size: 9px;
+    padding: 5px 2px;
+  }
+
+  .card-footer-actions {
+    margin-left: auto;
+  }
+
+  .action-btn-todo,
+  .action-btn-edit {
+    padding: 4px 8px;
+    font-size: 9px;
+  }
 }

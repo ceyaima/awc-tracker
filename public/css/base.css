@@ -44,3 +44,9 @@ body {
   display: flex;
   flex-direction: column;
 }
+
+@media (max-width: 768px) {
+  .app-container {
+    padding: 18px 12px 96px;
+  }
+}

@@ -6,8 +6,8 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "node api/index.js",
-    "build": "node --check api/index.js && node --check models/Badge.js && node --check models/Challenge.js && node --check models/User.js && node --check models/TrackedCard.js && node --check models/DisplayBadge.js && node --check models/TodoItem.js && node --check models/Session.js",
-    "lint": "node --check api/index.js && node --check models/Badge.js && node --check models/Challenge.js && node --check models/User.js && node --check models/TrackedCard.js && node --check models/DisplayBadge.js && node --check models/TodoItem.js && node --check models/Session.js",
+    "build": "node --check api/index.js && node --check models/Badge.js && node --check models/Challenge.js && node --check models/User.js && node --check models/TrackedCard.js && node --check models/DisplayBadge.js && node --check models/TodoItem.js && node --check models/Session.js && node --check models/AppConfig.js",
+    "lint": "node --check api/index.js && node --check models/Badge.js && node --check models/Challenge.js && node --check models/User.js && node --check models/TrackedCard.js && node --check models/DisplayBadge.js && node --check models/TodoItem.js && node --check models/Session.js && node --check models/AppConfig.js",
     "start": "node api/index.js"
   },
   "keywords": [],

@@ -64,11 +64,6 @@ html(lang="en")
               style="width: 100%; font-size: 11px;"
             )
             span.clear-search(v-if="searchQuery" @click="searchQuery = ''") ✕
-          button.retro-btn.btn-sm.retro-btn-danger(
-            v-if="activeTab === 'display'" 
-            @click="showClearDisplayModal = true" 
-            style="white-space: nowrap; padding: 5px 9px;"
-          ) CLEAR
 
         // Center: Tab Navigation
         .nav-pill
@@ -203,20 +198,18 @@ html(lang="en")
 
         // TRACK TAB
         section(v-if="activeTab === 'track'")
-          .track-top-controls
-            button.retro-btn.btn-sm.dummy-classic-toggle(
-              type="button"
-              :class="{ active: showCurrentYearClassic }"
-              @click="toggleCurrentYearClassic"
-              :title="'Toggle auto-updating Classic ' + currentYear + ' preview card in High Priority Archives'"
-            ) {{ showCurrentYearClassic ? ('★ CLASSIC ' + currentYear + ': ON') : ('+ CLASSIC ' + currentYear + ': OFF') }}
-
           // SECTION 1: HIGH PRIORITY ARCHIVES
-          .challenge-section(v-if="filteredHighPriorityCards.length > 0")
-            .section-header
+          .challenge-section
+            .section-header.section-header-with-action
               h2.section-title > HIGH PRIORITY ARCHIVES
+              button.retro-btn.btn-sm.dummy-classic-toggle(
+                type="button"
+                :class="{ active: showCurrentYearClassic }"
+                @click="toggleCurrentYearClassic"
+                :title="'Toggle auto-updating Classic ' + currentYear + ' preview card in High Priority Archives'"
+              ) {{ showCurrentYearClassic ? ('★ CLASSIC ' + currentYear + ': ON') : ('+ CLASSIC ' + currentYear + ': OFF') }}
 
-            .track-grid
+            .track-grid(v-if="filteredHighPriorityCards.length > 0")
               .retro-box.track-card(
                 v-for="card in filteredHighPriorityCards" 
                 :key="card.id" 
@@ -637,6 +630,13 @@ html(lang="en")
                 :class="{ active: todoViewMode === 'anime' }"
               ) [ BY TITLE ]
 
+            .todo-sort-row
+              span.sort-label SORT:
+              select.sort-select.todo-sort-select(v-model="todoSortBy" aria-label="Sort to-do list")
+                option(value="order") ORDER ADDED
+                option(value="title") TITLE (A-Z)
+                option(value="challenges") LINKED CHALLENGES
+
             div(style="margin-bottom: 14px;")
               button.retro-btn.btn-sm(@click="openAddAnimeModal(null)" style="width: 100%; border-color: var(--retro-red); color: var(--retro-red); font-weight: bold;")
                 | {{ todoMediaFilter === 'manga' ? '+ LOG MANGA TO CHALLENGE' : (todoMediaFilter === 'anime' ? '+ LOG ANIME TO CHALLENGE' : '+ LOG ITEM TO CHALLENGE') }}
@@ -959,19 +959,6 @@ html(lang="en")
               button.retro-btn.btn-sm(type="button" @click="showEditModal = false") CANCEL
               button.retro-btn.btn-sm(type="submit" style="border-color: var(--retro-cyan); color: var(--retro-cyan); font-weight: bold;")
                 | SAVE
-
-      // MODAL: CLEAR DISPLAY (Inside #app)
-      .modal-backdrop(v-if="showClearDisplayModal" @click.self="showClearDisplayModal = false")
-        .retro-box.modal-window(style="max-width: 440px; border-color: var(--retro-red);")
-          h3.modal-title(style="color: var(--retro-red);") ⚠ CLEAR DISPLAY GRID
-          p(style="font-size: 12px; color: var(--text-main); margin: 0 0 10px 0; line-height: 1.5;")
-            | Are you sure you want to remove all 
-            strong {{ displayBadges.length }}
-            |  badges from the display grid?
-          .modal-actions
-            button.retro-btn.btn-sm(type="button" @click="showClearDisplayModal = false") CANCEL
-            button.retro-btn.retro-btn-danger.btn-sm(type="button" @click="confirmClearDisplay" style="font-weight: bold;")
-              | CLEAR ALL
 
       // MODAL: DELETE (Inside #app)
       .modal-backdrop(v-if="showDeleteModal" @click.self="cancelDelete")
